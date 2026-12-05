@@ -32,6 +32,9 @@ spec:
     # the hop never leaves the cluster). Stalwart is opt-in; without it this
     # host does not resolve and Authentik simply cannot send, as before.
     authentik:
+      # Required since chart 2026.11: the server refuses to boot without it.
+      web:
+        base_url: "https://auth.${DOMAIN}"
       email:
         host: stalwart.stalwart.svc.cluster.local
         port: 2525

@@ -107,7 +107,7 @@ The `noah-reviewer` agent (`.claude/agents/`) runs the gates read-only on the cu
 ### Flux ordering lives only in `clusters/production/`
 
 `dependsOn` chains the Kustomizations: infrastructure → cert-manager-issuers → apps →
-apps-extra. There is none under `gitops/`; the components inside a stage are unordered.
+apps-extra → network-policies (the Cilium default-deny baseline, always last). There is none under `gitops/`; the components inside a stage are unordered.
 `${DOMAIN}`, `${NODE_PUBLIC_IP}` and the Stalwart DNS values are substituted by Flux
 `postBuild` from ConfigMaps/Secrets seeded at bootstrap.
 
@@ -185,8 +185,9 @@ When you bump a version, update the table in the main README too.
 - **DNS records outlive `destroy`**: external-dns deletes only while it runs. Clean the
   Cloudflare zone, or the records point at a released Elastic IP.
 - `setup initialize` is apt-only; the Ansible roles are apt-only too.
-- The Cilium pod CIDR (`10.0.0.0/8`) overlaps the AWS VPC (`10.0.0.0/16`): harmless on
-  one node, a collision from the second.
+- The Cilium pod CIDR is `10.42.0.0/16`, set identically in the `cilium-preflight` role
+  and the Cilium HelmRelease (the chart default `10.0.0.0/8` contains the AWS VPC). It
+  cannot change on a live cluster, and no infrastructure prefix may overlap it.
 
 ## Documentation
 
@@ -206,7 +207,7 @@ behaviour, in the same commit. Diagrams are hand-written SVG in one style (see
 | `NOAH_DISABLE_SOPS` | Store secrets in plaintext (dev/test only) |
 | `NOAH_DOMAIN` | Default domain for CLI commands |
 | `GITHUB_TOKEN` / `GIT_TOKEN` | Git provider token for deploy key registration |
-| `AUTHENTIK_BOOTSTRAP_TOKEN` | Enables the live checks of `noah test headlamp/hubble` |
+| `AUTHENTIK_BOOTSTRAP_TOKEN` | Enables the live checks of `noah test headlamp/cilium` |
 | `TF_VAR_*` | OpenTofu inputs not supplied by the wrapper (SSH public keys, `mail_enabled`, `mail_ptr_domain`) |
 
 ## Tooling in `.claude/`
