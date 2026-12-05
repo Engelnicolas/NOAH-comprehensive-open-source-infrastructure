@@ -12,7 +12,7 @@ These rules apply to every task, without exception.
 3. **Define "Done" before starting.** State in one line what the completed task looks like, then proceed.
 4. **Verify in code, never assume.** Read the actual source before referencing a function, path, or version.
 5. **Minimum code.** No speculative features, no extra abstractions, no future-proofing.
-6. **Never push, merge or delete without explicit user confirmation** (branches, cloud resources, DNS records). Work on a branch, never directly on `main`.
+6. **Never push, merge or delete without explicit user confirmation** (branches, cloud resources, DNS records). Work on a branch by default; push directly to `main` when the user asks for it. A direct push skips CodeQL and GitGuardian, which run only on pull requests.
 
 ## What NOAH is
 
