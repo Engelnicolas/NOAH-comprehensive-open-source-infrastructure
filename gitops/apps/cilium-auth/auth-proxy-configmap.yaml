@@ -18,10 +18,15 @@ data:
       fastcgi_temp_path /tmp/fastcgi_temp;
       uwsgi_temp_path /tmp/uwsgi_temp;
       scgi_temp_path /tmp/scgi_temp;
+      # Re-resolve the upstream at request time. A literal hostname in
+      # proxy_pass is resolved once at startup, so a recreated
+      # authentik-server Service (new ClusterIP) left the proxy timing out.
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
       server {
         listen 8080;
+        set $authentik_upstream authentik-server.authentik.svc.cluster.local;
         location / {
-          proxy_pass http://authentik-server.authentik.svc.cluster.local;
+          proxy_pass http://$authentik_upstream;
           proxy_pass_request_headers on;
           proxy_set_header Host cilium.${DOMAIN};
         }
