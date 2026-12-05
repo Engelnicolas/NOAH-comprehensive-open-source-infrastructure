@@ -50,12 +50,19 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
-| `docs/` | Deployment Guide, Operations Guide, index, `images/` (SVG diagrams) |
+| `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
 | `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
 
-The project specifications live **outside** the repository, in `../Specs/`
-(`Garage.md`, `cilium_sso.md`, `carte-etat-noah.md`). Code comments cite them as
-`Specs/Garage.md §…`, `G…` (decisions), `T…` (tests), `V…` (verifications).
+**`docs/DESIGN.md` is the design record**: every decision, test and verification
+identifier cited in code comments (`G…`, `N…`, `H…`, `D…`, `T…`, `V…`, `Q…`), plus a map
+of the sections they cite. The implementation specifications it replaces (`Garage.md`,
+`cilium_sso.md`, `hebergement-ovh-baremetal.md`) were retired once implemented: a comment
+citing `Specs/Garage.md §…` resolves there. A new decision, or a deviation found in
+deployment, is recorded in `docs/DESIGN.md` in the same commit.
+
+Specifications of work **not yet done** stay outside the repository, in `../Specs/`:
+`Scaleway-OVH.md` (European OpenTofu target), `noah-bootstrap-network-tailscale.md`, and
+`carte-etat-noah.md` (platform target architecture, source of the `D` decisions).
 
 ## Commands
 
@@ -186,7 +193,7 @@ When you bump a version, update the table in the main README too.
 - **DNS records outlive `destroy`**: external-dns deletes only while it runs. Clean the
   Cloudflare zone, or the records point at a released Elastic IP.
 - `setup initialize` is apt-only; the Ansible roles are apt-only too.
-- **Targets outside AWS** (`Specs/hebergement-ovh-baremetal.md`): code ready, not
+- **Targets outside AWS** (`docs/DESIGN.md`, decisions H): code ready, not
   validated on a real machine. `cluster bootstrap` turns the host firewall on unless the
   AWS inventory exists, and then requires `--operator-cidr`. Two hypotheses of the role
   are unverified (Q3: pods reach the host via `cilium_host`/`cilium_net`/`lxc*`; Q8: the
