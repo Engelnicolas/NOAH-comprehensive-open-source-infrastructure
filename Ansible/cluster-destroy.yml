@@ -334,6 +334,22 @@
       become: yes
       ignore_errors: yes
 
+    # The host-firewall role (hebergement-ovh-baremetal.md §5) leaves a table,
+    # its file and a boot unit. Without K3s, a drop policy that only opens
+    # 22/6443 to the operator would outlive the cluster it protected.
+    - name: Remove the NOAH host firewall (table inet noah_host)
+      shell: |
+        systemctl stop noah-host-firewall-rollback.timer 2>/dev/null || true
+        systemctl disable --now noah-host-firewall.service 2>/dev/null || true
+        rm -f /etc/systemd/system/noah-host-firewall.service \
+              /etc/nftables.d/noah-host.nft /etc/nftables.d/noah-host.nft.pending
+        systemctl daemon-reload
+        if command -v nft >/dev/null 2>&1; then nft destroy table inet noah_host; fi
+      args:
+        executable: /bin/bash
+      become: yes
+      ignore_errors: yes
+
     - name: Clean container images (optional)
       ansible.builtin.shell: |
         # Clean up any remaining container images

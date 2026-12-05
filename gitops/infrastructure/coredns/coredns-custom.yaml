@@ -4,9 +4,11 @@
 #
 # The Headlamp backend is a confidential OIDC client: it fetches the discovery
 # document and performs the code/token exchange server-side against
-# https://auth.${DOMAIN}. That name resolves to the node's public EIP, but a
-# pod cannot reach its own instance's public IP (AWS Internet Gateway does not
-# hairpin), so the request times out and Headlamp logs "failed to get provider".
+# https://auth.${DOMAIN}. That name resolves to the node's public address, which
+# a pod cannot always reach from inside: behind 1:1 NAT (topology B, AWS) or a
+# router (topology C) there is no hairpin, so the request times out and Headlamp
+# logs "failed to get provider". Kept on every target, harmless where the host
+# does reach its own address (hebergement-ovh-baremetal.md H6).
 #
 # This rewrites just the auth host to the in-cluster nginx-ingress Service. The
 # request then stays inside the cluster; nginx serves the same Let's Encrypt

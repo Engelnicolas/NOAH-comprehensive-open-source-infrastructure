@@ -93,12 +93,18 @@ def _infer_previous_domain(gitops_dir: Path, current_domain: str) -> str | None:
 _STALWART_ENTRY = "  - stalwart"
 
 
+def stalwart_enabled(gitops_dir: Path) -> bool:
+    """Whether apps-extra/kustomization.yaml currently lists Stalwart."""
+    kustomization = gitops_dir / "apps-extra" / "kustomization.yaml"
+    return kustomization.exists() and _STALWART_ENTRY in kustomization.read_text().splitlines()
+
+
 def _set_stalwart_enabled(gitops_dir: Path, enabled: bool, print_status) -> None:
     """Add or remove the `stalwart` entry in apps-extra/kustomization.yaml.
 
     Stalwart is opt-in: a default install leaves it out of the Flux
-    reconciliation graph because delivering real mail needs AWS-level
-    prerequisites (outbound TCP 25, a PTR record) that no manifest provides.
+    reconciliation graph because delivering real mail needs prerequisites at
+    the host's provider (outbound TCP 25, a PTR record) that no manifest provides.
     Only the Kustomization entry is toggled — the manifests under
     apps-extra/stalwart/ and the rendered stalwart-* Secrets are unaffected,
     so enabling it later needs no other change.
@@ -679,7 +685,7 @@ def setup_gitops(
 
     When `node_public_ip` is provided, the ${NODE_PUBLIC_IP} placeholder (used by
     nginx-ingress' publish-status-address) is substituted too, so external-dns
-    publishes DNS records pointing at the node's reachable public IP (EC2 EIP).
+    publishes DNS records pointing at the node's fixed public IP.
 
     `with_stalwart` opts the mail server into the Flux reconciliation graph. It
     is not sticky: the apps-extra Kustomization is rewritten to match on every
@@ -818,6 +824,6 @@ def setup_gitops(
     # with this value if --domain changes.
     if store.get_cluster_domain() != domain:
         store.set_cluster_domain(domain)
-    # Same for the node public IP, so a later run can swap it if the EIP changes.
+    # Same for the node public IP, so a later run can swap it if the address changes.
     if node_public_ip and store.get_node_public_ip() != node_public_ip:
         store.set_node_public_ip(node_public_ip)

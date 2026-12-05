@@ -9,27 +9,40 @@ changes, secrets, SSO, Garage, mail, recovery) see the [Operations Guide](OPERAT
 
 ## Contents
 
-1. [Two ways to deploy](#two-ways-to-deploy)
+1. [Three targets](#three-targets)
 2. [Requirements](#requirements)
 3. [Prepare the workstation](#prepare-the-workstation)
 4. [Storage tier on AWS (steps 1 to 3)](#storage-tier-on-aws-steps-1-to-3)
-5. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
-6. [DNS configuration](#dns-configuration)
-7. [Accessing services](#accessing-services)
-8. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
-9. [Tearing down](#tearing-down)
-10. [Troubleshooting](#troubleshooting)
-11. [Validation checklist](#validation-checklist)
+5. [A host outside AWS](#a-host-outside-aws)
+6. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
+7. [DNS configuration](#dns-configuration)
+8. [Accessing services](#accessing-services)
+9. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
+10. [Tearing down](#tearing-down)
+11. [Troubleshooting](#troubleshooting)
+12. [Validation checklist](#validation-checklist)
 
 ---
 
-## Two ways to deploy
+## Three targets
 
-| | AWS target | Existing host |
-|---|---|---|
-| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | yours; for Garage on physical machines, write `Infra/baremetal/infra-inventory.json` by hand |
-| Steps | 1 to 6 | 4 to 6 (plus `garage deploy` / `provision` if you run Garage) |
-| Status | validated end to end on 15 November 2026 (eu-west-3) | the original path |
+NOAH installs on a host that meets a contract ([Host contract](#host-contract)), not at a
+provider. AWS, an OVHcloud instance and a physical machine are three ways to get one.
+
+| | AWS | OVHcloud Public Cloud instance | Physical machine (or OVH dedicated server) |
+|---|---|---|---|
+| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | one instance, created by hand | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
+| Filtering | the security group | `host-firewall` role (nftables), on by default | `host-firewall` role, on by default |
+| Steps | 1 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 |
+| Status | validated end to end on 15 November and 5 December 2026 (eu-west-3) | **code ready, not yet validated on a real instance** | **code ready, not yet validated on a real machine** |
+
+A target is announced as supported only once it passes the acceptance criteria of the
+specification (`Specs/hebergement-ovh-baremetal.md` §10). The OVHcloud facts this guide
+relies on are marked *unverified* until a first installation checks them.
+
+**Outside AWS, without a Garage tier there is no backup at all**: the data of Authentik,
+Nextcloud and Stalwart lives once, on the machine's disk. Do not present such an
+installation as production.
 
 **Run every command from the repository root and from the operator workstation**, not
 from the compute node: the workstation is the only machine allowed to hold the Garage
@@ -162,6 +175,93 @@ step 5.
 
 ---
 
+## A host outside AWS
+
+### Host contract
+
+`cluster preflight` checks each line over SSH, without changing anything, and
+`cluster bootstrap` runs it first (`--skip-preflight` to bypass it).
+
+| # | Requirement | Checked by the preflight |
+|---|---|---|
+| C1 | Ubuntu Server 24.04 LTS, x86-64 | blocking |
+| C2 | Kernel 5.10 or later | blocking |
+| C3 | 4 cores and 16 GB minimum; 8 and 32 recommended | blocking under the minimum |
+| C4 | SSD or NVMe, 250 GB recommended | advisory (the AWS target runs on 40 GB; virtual disks misreport their type) |
+| C5 | Key-based SSH for a user with passwordless `sudo` | blocking |
+| C6 | A **fixed** public IPv4 address, in one of the topologies below | informative |
+| C7 | Inbound TCP 80 and 443 from the Internet; 25, 465, 587, 143, 993 with Stalwart | not verifiable before install: `cluster verify` checks it afterwards |
+| C8 | Inbound TCP 22 and 6443 from the workstation | by the SSH connection itself |
+| C9 | Outbound to `github.com:22`, Let's Encrypt and Cloudflare on 443; TCP 25 if Stalwart sends | blocking (25: advisory) |
+| C10 | No host network inside `10.42.0.0/16` (pods) or `10.43.0.0/16` (Services) | blocking |
+| C11 | Nothing listening on 80, 443 or 6443; no K3s, no Docker | blocking |
+| C12 | Clock synchronised (NTP) | blocking |
+
+```bash
+python3 noah.py cluster preflight --node <address> --node-ip <public address> [--ssh-user ubuntu]
+```
+
+### Public address topologies
+
+| Topology | Where | `--node-ip` (published in DNS) | Node address in K3s |
+|---|---|---|---|
+| **A**, address on the interface | OVHcloud instance *(unverified)*, dedicated server | the interface address | the same |
+| **B**, 1:1 NAT | AWS (Elastic IP) | the public address | the private address |
+| **C**, port forwarding | physical machine behind a router | the router's public address | the LAN address |
+
+The address must be **fixed**: `NODE_PUBLIC_IP` is frozen in `cluster-vars` at bootstrap
+and external-dns publishes it. **A residential connection with a dynamic address is not
+supported.** Topology C also needs the router to forward 80 and 443 (and the mail ports)
+to the machine, and the workstation to reach 22 and 6443 from the LAN or through a
+forward restricted to its address.
+
+### Host firewall
+
+On AWS the security group closes everything but 22, 6443, 80 and 443. Elsewhere nothing
+does: the API server, the kubelet and etcd would listen on the Internet from the end of
+the bootstrap. `cluster bootstrap` therefore runs the `host-firewall` role **before K3s**
+on every target but AWS:
+
+- a dedicated nftables table, `inet noah_host`, dropping input by default;
+- 22 and 6443 from `--operator-cidr` only (required; `0.0.0.0/0` is refused);
+- 80, 443, and the mail ports when Stalwart is enabled, from everywhere;
+- a rollback timer: the new rules are removed after two minutes unless a **new** SSH
+  connection gets through. A wrong `--operator-cidr` costs two minutes, not the machine.
+
+`--no-host-firewall` turns it off when another firewall already filters the host;
+`--force-host-firewall` installs it over an active `ufw` or `firewalld`. The table does
+**not** filter `hostPort` or `NodePort` traffic, which Cilium handles before netfilter:
+NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
+
+### OVHcloud Public Cloud instance
+
+1. **Create the instance** in the control panel: a French region, Ubuntu 24.04, at least
+   4 vCPU and 16 GB (8 and 32 recommended), your SSH public key, hourly billing.
+2. If the project applies a security group to the instance *(unverified)*, restrict it to
+   the same openings as the host firewall. The host firewall is installed regardless.
+3. **Note the public address**: it is both `--node` and `--node-ip`.
+4. **Do not attach a private network (vRack)** whose prefix overlaps C10. Without a
+   Garage tier the instance needs no private network.
+5. `python3 noah.py cluster preflight --node <ip> --node-ip <ip>`
+6. Steps 4 to 6 below, with
+   `cluster bootstrap --node <ip> --operator-cidr <your-ip>/32`.
+
+### Physical machine
+
+1. **Install Ubuntu Server 24.04** with a passwordless-`sudo` user and your SSH key. Two
+   mirrored disks are recommended.
+2. **Pick the topology**: A if the machine carries a public address, C behind a router;
+   in case C, set up the port forwards above.
+3. `cluster preflight`, then steps 4 to 6 with `--operator-cidr`.
+
+A perimeter firewall in front of the machine stays recommended. It protects the segment,
+not the node from its own LAN: it does not replace the host firewall.
+
+Certificates use DNS-01, which needs no inbound connection: they are issued even before
+80 and 443 are reachable, so topology C can be brought up step by step.
+
+---
+
 ## Cluster (steps 4 to 6)
 
 ### Step 4: GitOps tree
@@ -198,7 +298,11 @@ Installs K3s (embedded etcd), a first Cilium pass, the kubeconfig, FluxCD pointe
 `clusters/production/`, then applies the application secrets out of band. Defaults:
 
 - **`--node`**: the IP recorded at step 4. When NOAH runs *on* the node itself, pass
-  `--node 127.0.0.1`: an EC2 instance cannot reach its own Elastic IP. On AWS, bootstrap
+  `--node 127.0.0.1`: in topology B (AWS) a host cannot reach its own public address.
+- **Host contract**: `cluster preflight` runs first and stops the bootstrap on a blocking
+  failure. `--skip-preflight` bypasses it, e.g. to re-bootstrap over an existing K3s.
+- **Host firewall**: on by default outside AWS, with **`--operator-cidr <your-ip>/32`**
+  required; off on AWS. See [Host firewall](#host-firewall). On AWS, bootstrap
   stops if the recorded IP is not the one in `Infra/aws/infra-inventory.json`: re-run
   step 4, or DNS would point at a released address.
 - **`--domain`**: the recorded domain. **`--flux-repo`**: this repository's `origin`
@@ -332,6 +436,16 @@ Delivering real mail needs three things no manifest can do:
    the in-cluster relay listener (`:2525`) nor the web sign-in through Authentik until
    it restarts.
 
+**Outside AWS** the same three needs apply, through other channels:
+
+- **OVHcloud instance**: whether outbound TCP 25 is open by default and whether the
+  reverse DNS can be set without a ticket are *unverified*; do not count on sending mail
+  until a first installation has checked them.
+- **Physical machine**: ask the network operator for the reverse DNS and outbound port 25.
+  Many non-business connections block it with no recourse; Stalwart is then limited to
+  receiving mail and to in-cluster notifications.
+- `cluster preflight` reports outbound port 25 when Stalwart is enabled, as a warning.
+
 How users get a mailbox, how the notification relay works and the known limits:
 [Operations Guide → Mail](OPERATIONS_GUIDE.md#mail-stalwart).
 
@@ -353,6 +467,13 @@ once the machines are gone, the A records still point at the released Elastic IP
 AWS can hand to someone else. Delete them in Cloudflare, or delete the Ingresses and
 DNSEndpoints and let external-dns clean up *before* destroying.
 
+**Outside AWS**, the host firewall outlives K3s unless removed. `cluster destroy` removes
+it when run on the node itself; from the workstation, remove it by hand:
+
+```bash
+ssh <user>@<node> 'sudo systemctl disable --now noah-host-firewall; sudo nft destroy table inet noah_host'
+```
+
 To reset only the cluster: `python3 noah.py cluster destroy --force`, then
 `cluster bootstrap`. `destroy` keeps the canonical store, so the domain, node IP and
 Cloudflare token survive; `--purge-secrets` wipes them too.
@@ -372,6 +493,20 @@ anything but the operator CIDR. Fix it on the node:
 
 EC2 accepts only `a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*` in security group rule descriptions.
 An em dash or a `§` stops the apply half-way; fix the description and re-apply.
+
+### Bootstrap fails at `host-firewall`: "a new SSH connection was refused"
+
+`--operator-cidr` does not contain the address the workstation reaches the node from
+(behind NAT, check `curl -s https://checkip.amazonaws.com`). The rollback timer removes
+the rules two minutes after they were loaded; wait, then bootstrap again with the right
+prefix. Nothing else was changed: the role runs before K3s.
+
+### `cluster preflight` fails
+
+Each line names the requirement and what was seen. `C11` on a machine that already ran
+NOAH means K3s is installed: `--skip-preflight` with `--force-reset` re-bootstraps on
+purpose. A requirement reported `unknown` blocks too: the preflight does not pass what it
+could not check.
 
 ### Kustomizations not progressing
 

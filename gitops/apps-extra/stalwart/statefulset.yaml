@@ -1,7 +1,7 @@
 ---
 # Stalwart mail server, single replica. Mail ports (25/587/465/143/993) bind
-# the node directly via hostPort — nginx-ingress is L7/HTTP-only and this
-# single-node EC2 sits behind a 1:1 NAT EIP (same rationale as the hostPort
+# the node directly via hostPort — nginx-ingress is L7/HTTP-only and the public
+# address may sit behind NAT or a router (same rationale as the hostPort
 # block in gitops/infrastructure/nginx-ingress/helmrelease.yaml). hostPort
 # also means two replicas cannot coexist on one node; a StatefulSet updates
 # pods by delete-then-create, so no maxSurge deadlock is possible.

@@ -215,6 +215,28 @@ def _inventory_node_ip(project_root: Path) -> str | None:
     return (data.get('compute_node') or {}).get('public_ip')
 
 
+def _validate_operator_cidr(operator_cidr: str | None) -> str:
+    """Same rule as Infra/aws/variables.tf: one IPv4 prefix, never the world."""
+    import ipaddress
+    if not operator_cidr:
+        raise click.UsageError(
+            "The host firewall needs --operator-cidr <your-ip>/32: the only source "
+            "allowed to reach SSH and the Kubernetes API. Outside AWS nothing else "
+            "closes them (hebergement-ovh-baremetal.md H4). Pass --no-host-firewall "
+            "only if another firewall already filters this host."
+        )
+    try:
+        network = ipaddress.IPv4Network(operator_cidr, strict=False)
+    except ValueError as exc:
+        raise click.UsageError(f"--operator-cidr {operator_cidr}: {exc}") from exc
+    if network.prefixlen == 0:
+        raise click.UsageError(
+            "--operator-cidr 0.0.0.0/0 would open SSH and the Kubernetes API to "
+            "the Internet. Give your own address, e.g. 203.0.113.7/32."
+        )
+    return str(network)
+
+
 @cluster.command()
 @click.option('--node', default=None, help='Single node IP (default single-node mode)')
 @click.option('--nodes', default=None,
@@ -254,13 +276,32 @@ def _inventory_node_ip(project_root: Path) -> str | None:
               help='Seconds to wait for Flux to converge after bootstrap.')
 @click.option('--url-timeout', 'url_timeout', default=300, show_default=True,
               help='Seconds to wait for the public URLs to become reachable after Flux converges.')
+@click.option('--host-firewall/--no-host-firewall', 'host_firewall', default=None,
+              help='Close the node with an nftables input filter before K3s '
+                   '(role host-firewall). Default: off on the AWS target, whose '
+                   'security group filters; on everywhere else.')
+@click.option('--operator-cidr', default=None,
+              help='Only source allowed to reach SSH and the Kubernetes API through '
+                   'the host firewall, e.g. 203.0.113.7/32. Required with --host-firewall.')
+@click.option('--force-host-firewall', is_flag=True, default=False,
+              help='Install the host firewall even over an active ufw or firewalld.')
+@click.option('--skip-preflight', is_flag=True, default=False,
+              help='Do not check the host contract (`cluster preflight`) first.')
 @click.pass_context
 def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
               ssh_user, ssh_key, age_key_file, k3s_version, force_reset,
-              git_token, git_provider, no_wait, verify_timeout, url_timeout):
+              git_token, git_provider, no_wait, verify_timeout, url_timeout,
+              host_firewall, operator_cidr, force_host_firewall, skip_preflight):
     """Provision K3s + bootstrap FluxCD against a GitOps repo (SSH deploy key)."""
     from Scripts.security.canonical_store import get_canonical_store
     store = get_canonical_store(Path(__file__).parent)
+
+    # H4: outside AWS nothing else closes the API server, kubelet and etcd.
+    # The AWS target is recognised by its live inventory (deleted on destroy).
+    if host_firewall is None:
+        host_firewall = _inventory_node_ip(Path(__file__).parent) is None
+    if host_firewall:
+        operator_cidr = _validate_operator_cidr(operator_cidr)
 
     # Same fallback pattern as --node below: `setup gitops` records the domain
     # in the canonical store, and gitops/ lives in this repo, so its origin
@@ -312,6 +353,10 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
         ansible_dir=Path('Ansible').resolve(),
         git_token=git_token,
         git_provider=git_provider,
+        host_firewall=host_firewall,
+        operator_cidr=operator_cidr,
+        host_firewall_force=force_host_firewall,
+        preflight=not skip_preflight,
     )
 
     # Ansible finishing only means Flux was *installed*; reconciliation of the
@@ -347,6 +392,35 @@ def add_nodes(ctx, primary, nodes, ssh_user, ssh_key, k3s_version):
         k3s_version=k3s_version,
     )
     sys.exit(rc)
+
+
+@cluster.command('preflight')
+@click.option('--node', default=None,
+              help='Address to SSH to (default: the node IP recorded by `setup gitops`)')
+@click.option('--ssh-user', default='ubuntu', show_default=True, help='SSH user on the node')
+@click.option('--ssh-key', default=None, help='SSH private key path (optional)')
+@click.option('--node-ip', 'node_ip', default=None,
+              help='Public address DNS will publish; used to tell the topology '
+                   '(default: the AWS inventory, else the recorded node IP)')
+@click.option('--with-stalwart', 'with_stalwart', is_flag=True, default=False,
+              help='Also check outbound TCP 25 (implied when Stalwart is enabled in gitops/)')
+@click.pass_context
+def cluster_preflight(ctx, node, ssh_user, ssh_key, node_ip, with_stalwart):
+    """Check the host contract over SSH, without changing anything."""
+    from Scripts.cluster_create.preflight_utils import run_preflight
+    from Scripts.gitops.gitops_init import stalwart_enabled
+    from Scripts.security.canonical_store import get_canonical_store
+
+    root = Path(__file__).parent
+    recorded = get_canonical_store(root).get_node_public_ip()
+    node_ip = node_ip or _inventory_node_ip(root) or recorded
+    node = node or recorded or click.prompt('Node address')
+    passed, _ = run_preflight(
+        node=node, ssh_user=ssh_user, ssh_key=ssh_key, node_ip=node_ip,
+        with_stalwart=with_stalwart or stalwart_enabled(root / 'gitops'),
+        project_root=root,
+    )
+    sys.exit(0 if passed else 1)
 
 
 @cluster.command('status')

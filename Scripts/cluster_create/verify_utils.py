@@ -103,8 +103,9 @@ def _all_ready(ks_rows: list[Row], hr_rows: list[Row]) -> bool:
 def _node_internal_ips() -> list[str]:
     """Node InternalIPs via kubectl — the DNS-independent connect targets for the
     URL probe. nginx binds the node's :443 (hostPort), so these reach the same
-    ingress as the public hostname, yet unlike the public EIP they're reachable
-    from the node itself (AWS 1:1 NAT has no hairpin to the instance's own EIP)."""
+    ingress as the public hostname, yet unlike the public address they're
+    reachable from the node itself (behind 1:1 NAT or a router there is no
+    hairpin to the host's own public address)."""
     data, _ = _get_json("nodes")
     if not data:
         return []
@@ -175,8 +176,8 @@ def _check_urls(domain: str, timeout: int = 10) -> list[Row]:
     """Probe each service URL once; returns one (url, reachable, detail) Row each.
 
     DNS-independent: connects to node-local addresses (the node's InternalIP, then
-    loopback) rather than resolving the public hostname. On the single-node EC2 the
-    public EIP isn't reachable from the node (AWS 1:1 NAT has no hairpin) and public
+    loopback) rather than resolving the public hostname. Behind 1:1 NAT (AWS) or a
+    router the public address isn't reachable from the node (no hairpin) and public
     DNS may not resolve on the node yet — both would surface as a false 'timed out'.
     SNI/Host stays the service host so TLS still validates against the LE cert."""
     connect_ips = _node_internal_ips()

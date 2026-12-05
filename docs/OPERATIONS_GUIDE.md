@@ -13,12 +13,13 @@ installation see the [Deployment Guide](DEPLOYMENT_GUIDE.md).
 4. [Garage object storage](#garage-object-storage)
 5. [Mail (Stalwart)](#mail-stalwart)
 6. [Network baseline](#network-baseline)
-7. [Common operations](#common-operations)
-8. [SSO](#sso)
-9. [Scaling to HA](#scaling-to-ha)
-10. [DNS day-2](#dns-day-2)
-11. [Disaster recovery](#disaster-recovery)
-12. [Command reference](#command-reference)
+7. [Host firewall](#host-firewall)
+8. [Common operations](#common-operations)
+9. [SSO](#sso)
+10. [Scaling to HA](#scaling-to-ha)
+11. [DNS day-2](#dns-day-2)
+12. [Disaster recovery](#disaster-recovery)
+13. [Command reference](#command-reference)
 
 ---
 
@@ -436,6 +437,61 @@ flux delete kustomization network-policies               # prune every policy
   is its only protection. Do not widen it.
 
 `pytest Tests/test_network_policies.py` checks these invariants without a cluster.
+
+---
+
+## Host firewall
+
+Outside AWS, `cluster bootstrap` installs the `host-firewall` role
+(`Ansible/roles/host-firewall/`): table `inet noah_host`, input dropped by default, 22 and
+6443 from the operator prefix only. What it is and why: [Deployment Guide → Host
+firewall](DEPLOYMENT_GUIDE.md#host-firewall).
+
+| On the node | What it is |
+|---|---|
+| `/etc/nftables.d/noah-host.nft` | the confirmed rules, loaded at boot |
+| `noah-host-firewall.service` | the oneshot unit that loads them (deliberately not `nftables.service`, whose `flush ruleset` would wipe the K3s and Cilium rules) |
+| `noah-host-firewall-rollback.timer` | exists only during a change, between loading new rules and confirming them |
+
+### Inspect
+
+```bash
+sudo nft list table inet noah_host
+systemctl status noah-host-firewall
+systemctl list-timers 'noah-host-firewall-rollback*'   # must be empty outside a change
+```
+
+### Change the operator prefix
+
+Your address changed and SSH no longer answers? Use the provider's console, or a machine
+inside the old prefix. Then, from a session that works, change the rule **with a rollback
+armed first**:
+
+```bash
+sudo cp /etc/nftables.d/noah-host.nft /root/noah-host.nft.bak
+sudo systemd-run --unit=noah-host-firewall-rollback --on-active=120 \
+    /bin/sh -c 'cp /root/noah-host.nft.bak /etc/nftables.d/noah-host.nft; nft -f /etc/nftables.d/noah-host.nft'
+sudo sed -i 's#ip saddr <old>/32 tcp dport#ip saddr <new>/32 tcp dport#' /etc/nftables.d/noah-host.nft
+sudo nft -f /etc/nftables.d/noah-host.nft
+# from the NEW address, open a NEW SSH session; if it gets in:
+sudo systemctl stop noah-host-firewall-rollback.timer
+```
+
+An existing session proves nothing: established connections are always accepted.
+
+### Two hypotheses to watch
+
+The role rests on two facts not yet observed on a live cluster
+(`Specs/hebergement-ovh-baremetal.md` Q3, Q8):
+
+- **Pods reach the host through `cilium_host`, `cilium_net` or `lxc*`.** If a pod cannot
+  reach the API server (`kubectl logs` showing timeouts to `10.43.0.1:443`) while the
+  table is loaded, that assumption is wrong. To see the interface the dropped packets
+  arrive on: `sudo nft insert rule inet noah_host input meta nftrace set 1`, then
+  `sudo nft monitor trace` (reload the file afterwards to remove the trace rule).
+- **The rollback timer survives the loss of the SSH session**, being owned by PID 1. Check
+  it once by applying a wrong prefix on purpose: access must come back within three
+  minutes.
 
 ---
 

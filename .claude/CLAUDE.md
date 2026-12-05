@@ -37,13 +37,13 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | Path | What lives there |
 |---|---|
 | `noah.py` | every CLI command; Garage and `garage infra` (the OpenTofu wrapper) are defined inline |
-| `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `verify_utils.py`, `flux_utils.py` |
+| `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `preflight_utils.py` (host contract), `verify_utils.py`, `flux_utils.py` |
 | `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart opt-in, templates of every out-of-band Secret (`render_app_secret_manifests`) |
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
 | `Scripts/env_init/` | `setup initialize`, `setup doctor`, Cloudflare wizard |
-| `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap` |
+| `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |
 | `Infra/aws/` | OpenTofu: `main.tf` (network, keys, inventory file), `spot.tf`, `security.tf`, `variables.tf`, `outputs.tf`; `launch-templates/` is reference only |
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
@@ -65,7 +65,8 @@ python3 noah.py garage admin init        # second Age identity, Garage admin sec
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
 python3 noah.py setup gitops --domain example.com --node-ip <ip> [--with-stalwart]
-python3 noah.py cluster bootstrap [--flux-branch <b>]   # deploy-key token from $GITHUB_TOKEN
+python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
+python3 noah.py cluster bootstrap [--flux-branch <b>] [--operator-cidr <ip>/32]   # deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | destroy
 python3 noah.py flux sync | status | logs
 python3 noah.py secrets canonical --show | apply | rotate --service <svc> [--apply]
@@ -185,6 +186,16 @@ When you bump a version, update the table in the main README too.
 - **DNS records outlive `destroy`**: external-dns deletes only while it runs. Clean the
   Cloudflare zone, or the records point at a released Elastic IP.
 - `setup initialize` is apt-only; the Ansible roles are apt-only too.
+- **Targets outside AWS** (`Specs/hebergement-ovh-baremetal.md`): code ready, not
+  validated on a real machine. `cluster bootstrap` turns the host firewall on unless the
+  AWS inventory exists, and then requires `--operator-cidr`. Two hypotheses of the role
+  are unverified (Q3: pods reach the host via `cilium_host`/`cilium_net`/`lxc*`; Q8: the
+  `systemd-run` rollback timer survives the SSH session): check them on the next cluster.
+  The table does not filter `hostPort`/`NodePort` (eBPF, before netfilter): never add a
+  `NodePort` or `LoadBalancer` Service (`Tests/test_host_firewall.py` T5).
+- **Topology C** (machine behind a router): the public address must be fixed, the router
+  forwards 80/443 (and mail), and the host usually cannot reach its own public address;
+  the hairpin workarounds (CoreDNS rewrite, `/etc/hosts`, local probes) stay on every target.
 - The Cilium pod CIDR is `10.42.0.0/16`, set identically in the `cilium-preflight` role
   and the Cilium HelmRelease (the chart default `10.0.0.0/8` contains the AWS VPC). It
   cannot change on a live cluster, and no infrastructure prefix may overlap it.
