@@ -8,5 +8,15 @@ resources:
   - provision-job.yaml
   - cilium-ingress.yaml
   - cilium-outpost-ingress.yaml
-  - auth-proxy-configmap.yaml
   - auth-proxy-deployment.yaml
+
+# The proxy's nginx.conf, generated so its content hash is appended to the
+# name. An edit changes the name, hence the Deployment's volume reference,
+# hence a rollout: the file is mounted with subPath, which a running pod never
+# sees update. ${DOMAIN} is substituted by Flux after the hash is computed, so
+# a domain change alone does not roll the proxy.
+configMapGenerator:
+  - name: cilium-auth-proxy-config
+    namespace: kube-system
+    files:
+      - nginx.conf=auth-proxy-nginx.conf
