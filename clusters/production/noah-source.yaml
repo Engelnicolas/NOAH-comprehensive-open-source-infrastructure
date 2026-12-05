@@ -10,7 +10,7 @@ spec:
     branch: main
   secretRef:
     name: flux-system
-  url: ssh://git@github.com/Engelnicolas/NOAH
+  url: ssh://git@github.com/Engelnicolas/NOAH-comprehensive-open-source-infrastructure
   ignore: |
     # Ignore everything outside gitops/ to avoid spurious reconciliations
     /*
