@@ -194,6 +194,27 @@ def destroy(ctx, name, force, keep_secrets):
 # v0.0.9 — GitOps bootstrap commands
 # ──────────────────────────────────────────────────────────────────────
 
+AWS_INVENTORY = Path('Infra') / 'aws' / 'infra-inventory.json'
+
+
+def _inventory_node_ip(project_root: Path) -> str | None:
+    """Compute node public IP from Infra/aws/infra-inventory.json, or None.
+
+    OpenTofu writes the file on apply and deletes it on destroy, and every
+    apply allocates a new Elastic IP. When the file exists, its address is the
+    current one; the canonical store may still hold a released one.
+    """
+    path = project_root / AWS_INVENTORY
+    if not path.exists():
+        return None
+    from Scripts.garage.garage_deploy import GarageDeployError, load_infra_inventory
+    try:
+        data = load_infra_inventory(path)
+    except GarageDeployError as exc:
+        raise click.ClickException(str(exc)) from exc
+    return (data.get('compute_node') or {}).get('public_ip')
+
+
 @cluster.command()
 @click.option('--node', default=None, help='Single node IP (default single-node mode)')
 @click.option('--nodes', default=None,
@@ -247,6 +268,17 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     # Explicit flags always win; prompt only when nothing is recorded.
     if not domain:
         domain = store.get_cluster_domain() or click.prompt('Primary domain for the cluster')
+    # cluster-vars gets NODE_PUBLIC_IP from the canonical store, and DNS follows
+    # it. After a destroy/apply the Elastic IP has changed: refuse a stale one.
+    inventory_ip = _inventory_node_ip(Path(__file__).parent)
+    recorded_ip = store.get_node_public_ip()
+    if inventory_ip and recorded_ip != inventory_ip:
+        raise click.UsageError(
+            f"The recorded node IP ({recorded_ip or 'none'}) is not the compute "
+            f"node's Elastic IP in {AWS_INVENTORY} ({inventory_ip}); DNS would "
+            f"point at the wrong address. Run `python3 noah.py setup gitops "
+            f"--domain {domain}` first: it records the inventory address."
+        )
     if not flux_repo:
         try:
             r = subprocess.run(['git', '-C', str(Path(__file__).parent),
@@ -991,7 +1023,9 @@ def reset(force):
               help='Your domain (replaces example.com / ${DOMAIN} throughout gitops/)')
 @click.option('--node-ip', 'node_ip', default=None,
               help='Public IP (EC2 EIP) external-dns should publish; replaces '
-                   '${NODE_PUBLIC_IP}. Defaults to the value stored in the canonical store.')
+                   '${NODE_PUBLIC_IP}. Defaults to compute_node.public_ip in '
+                   'Infra/aws/infra-inventory.json when that file exists (a '
+                   'different value is refused), else to the canonical store.')
 @click.option('--with-stalwart', 'with_stalwart', is_flag=True,
               help='Deploy the Stalwart mail server (opt-in: needs outbound TCP 25 '
                    'and a PTR record on the node). Not sticky — a later run without '
@@ -1004,7 +1038,17 @@ def gitops(ctx, domain, node_ip, with_stalwart):
 
     project_root = Path(__file__).parent
 
-    if not node_ip:
+    # The AWS inventory, when present, holds the only address that is certainly
+    # current: the store keeps the previous Elastic IP across a destroy/apply.
+    inventory_ip = _inventory_node_ip(project_root)
+    if inventory_ip:
+        if node_ip and node_ip != inventory_ip:
+            raise click.UsageError(
+                f"--node-ip {node_ip} is not the compute node's Elastic IP in "
+                f"{AWS_INVENTORY} ({inventory_ip}). Omit --node-ip to use it."
+            )
+        node_ip = inventory_ip
+    elif not node_ip:
         node_ip = get_canonical_store(project_root).get_node_public_ip()
 
     click.echo("🚀 NOAH GitOps Repository Setup")

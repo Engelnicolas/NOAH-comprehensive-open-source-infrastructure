@@ -174,8 +174,11 @@ git add gitops/ && git commit -m "chore: configure domain" && git push origin ma
 `setup gitops` records the domain and the node's public IP in the canonical store and
 prepares `gitops/`. `${DOMAIN}` and `${NODE_PUBLIC_IP}` stay placeholders in Git: Flux
 substitutes them at apply time from the `cluster-vars` ConfigMap seeded at bootstrap.
-`--node-ip` can be omitted on later runs; on AWS it is `compute_node.public_ip` from the
-inventory. Add `--with-stalwart` for mail.
+On AWS, omit `--node-ip`: while `Infra/aws/infra-inventory.json` exists, `setup gitops`
+takes `compute_node.public_ip` from it and refuses a different `--node-ip`. Every
+`garage infra apply` after a `destroy` allocates a new Elastic IP, and the canonical
+store still holds the old, released one. On an existing host, `--node-ip` can be
+omitted on later runs (the recorded value is reused). Add `--with-stalwart` for mail.
 
 Application secrets are **not** written into `gitops/`; they are delivered at step 5.
 Flux reads the pushed repository, so the commit must be on the branch it tracks.
@@ -195,7 +198,9 @@ Installs K3s (embedded etcd), a first Cilium pass, the kubeconfig, FluxCD pointe
 `clusters/production/`, then applies the application secrets out of band. Defaults:
 
 - **`--node`**: the IP recorded at step 4. When NOAH runs *on* the node itself, pass
-  `--node 127.0.0.1`: an EC2 instance cannot reach its own Elastic IP.
+  `--node 127.0.0.1`: an EC2 instance cannot reach its own Elastic IP. On AWS, bootstrap
+  stops if the recorded IP is not the one in `Infra/aws/infra-inventory.json`: re-run
+  step 4, or DNS would point at a released address.
 - **`--domain`**: the recorded domain. **`--flux-repo`**: this repository's `origin`
   remote, which is what Flux must track. **`--flux-branch`**: `main`.
 - **`$GITHUB_TOKEN` / `$GIT_TOKEN`** (or `--git-token`) registers the read-only deploy

@@ -25,6 +25,7 @@ generation) is mocked. The integration test (requires the real sops binary) is
 marked with @pytest.mark.integration.
 """
 
+import json
 import os
 import sys
 import subprocess
@@ -402,7 +403,8 @@ class TestSetupGitopsCli:
         runner = CliRunner()
 
         with patch("Scripts.gitops.gitops_init.setup_gitops",
-                   side_effect=RuntimeError("Cloudflare API token not found")):
+                   side_effect=RuntimeError("Cloudflare API token not found")), \
+             patch.object(noah, "_inventory_node_ip", return_value=None):
             result = runner.invoke(noah.cli, [
                 "setup", "gitops",
                 "--domain", DOMAIN,
@@ -411,6 +413,98 @@ class TestSetupGitopsCli:
 
         assert result.exit_code != 0
         assert "Cloudflare API token not found" in result.output
+
+
+# ---------------------------------------------------------------------------
+# Node IP — the AWS inventory wins over the canonical store
+# ---------------------------------------------------------------------------
+
+INVENTORY_IP = "15.236.162.82"
+STALE_IP = "15.224.191.139"
+
+
+def _write_inventory(root: Path, public_ip: str = INVENTORY_IP) -> None:
+    path = root / "Infra" / "aws" / "infra-inventory.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({
+        "provider": "aws",
+        "bastion": "noah-compute",
+        "garage_cidr": "10.0.2.0/24",
+        "compute_node": {"name": "noah-compute", "private_ip": "10.0.1.36",
+                         "public_ip": public_ip},
+        "garage_nodes": [{"name": "garage-a", "private_ip": "10.0.2.163",
+                          "public_ip": None}],
+    }))
+
+
+class TestInventoryNodeIp:
+    def test_none_without_inventory(self, tmp_path):
+        import noah
+        assert noah._inventory_node_ip(tmp_path) is None
+
+    def test_reads_compute_public_ip(self, tmp_path):
+        import noah
+        _write_inventory(tmp_path)
+        assert noah._inventory_node_ip(tmp_path) == INVENTORY_IP
+
+
+class TestSetupGitopsNodeIp:
+    def _invoke(self, args, inventory_ip, store_ip=STALE_IP):
+        import noah
+        from click.testing import CliRunner
+        store = MagicMock()
+        store.get_node_public_ip.return_value = store_ip
+        with patch("Scripts.gitops.gitops_init.setup_gitops") as setup, \
+             patch("Scripts.security.canonical_store.get_canonical_store",
+                   return_value=store), \
+             patch.object(noah, "_inventory_node_ip", return_value=inventory_ip):
+            result = CliRunner().invoke(
+                noah.cli, ["setup", "gitops", "--domain", DOMAIN, *args])
+        return result, setup
+
+    def test_inventory_ip_replaces_stale_store_value(self):
+        result, setup = self._invoke([], inventory_ip=INVENTORY_IP)
+        assert result.exit_code == 0, result.output
+        assert setup.call_args.kwargs["node_public_ip"] == INVENTORY_IP
+
+    def test_mismatched_node_ip_is_refused(self):
+        result, setup = self._invoke(["--node-ip", STALE_IP], inventory_ip=INVENTORY_IP)
+        assert result.exit_code != 0
+        assert INVENTORY_IP in result.output
+        setup.assert_not_called()
+
+    def test_store_value_used_without_inventory(self):
+        result, setup = self._invoke([], inventory_ip=None)
+        assert result.exit_code == 0, result.output
+        assert setup.call_args.kwargs["node_public_ip"] == STALE_IP
+
+
+class TestBootstrapNodeIp:
+    def _invoke(self, store_ip, inventory_ip):
+        import noah
+        from click.testing import CliRunner
+        store = MagicMock()
+        store.get_node_public_ip.return_value = store_ip
+        with patch.object(noah, "cluster_bootstrap", return_value=0) as boot, \
+             patch("Scripts.security.canonical_store.get_canonical_store",
+                   return_value=store), \
+             patch.object(noah, "_inventory_node_ip", return_value=inventory_ip):
+            result = CliRunner().invoke(noah.cli, [
+                "cluster", "bootstrap", "--domain", DOMAIN,
+                "--flux-repo", "https://github.com/example/noah.git", "--no-wait",
+            ])
+        return result, boot
+
+    def test_stale_recorded_ip_is_refused(self):
+        result, boot = self._invoke(store_ip=STALE_IP, inventory_ip=INVENTORY_IP)
+        assert result.exit_code != 0
+        assert "setup gitops" in result.output
+        boot.assert_not_called()
+
+    def test_matching_recorded_ip_proceeds(self):
+        result, boot = self._invoke(store_ip=INVENTORY_IP, inventory_ip=INVENTORY_IP)
+        assert result.exit_code == 0, result.output
+        assert boot.call_args.kwargs["node"] == INVENTORY_IP
 
 
 # ---------------------------------------------------------------------------
