@@ -8,7 +8,7 @@ metadata:
 spec:
   interval: 1m0s
   ref:
-    branch: main
+    branch: feat/cilium-sso-baseline
   secretRef:
     name: flux-system
   url: ssh://git@github.com/Engelnicolas/NOAH.git
