@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
-  <a href="https://github.com/Engelnicolas/NOAH/releases"><img src="https://img.shields.io/badge/release-v0.1.0-22D3EE" alt="Release v0.1.0"></a>
+  <a href="https://github.com/Engelnicolas/NOAH-comprehensive-open-source-infrastructure/releases"><img src="https://img.shields.io/badge/release-v0.1.0-22D3EE" alt="Release v0.1.0"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/K3s-embedded%20etcd-FFC61C?logo=k3s&logoColor=black" alt="K3s">
   <img src="https://img.shields.io/badge/GitOps-FluxCD-5468FF?logo=flux&logoColor=white" alt="FluxCD">
@@ -95,7 +95,7 @@ deploy key and, for the AWS target, an AWS account (`aws login`). Run every comm
 **from the repository root**.
 
 ```bash
-git clone https://github.com/Engelnicolas/NOAH.git && cd NOAH
+git clone https://github.com/Engelnicolas/NOAH-comprehensive-open-source-infrastructure.git && cd NOAH-comprehensive-open-source-infrastructure
 python3 noah.py setup initialize            # tools, venv, Age key, Cloudflare token
 python3 noah.py garage admin init           # second Age identity, Garage secrets
 
