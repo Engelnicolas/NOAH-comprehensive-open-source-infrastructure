@@ -97,6 +97,22 @@ data:
                             "domainId": "#dom0",
                             "roles": {"@type": "Custom",
                                       "roleIds": {"e": True, "b": True}}}}},
+        # Role addresses (DESIGN.md M1). postmaster@ is required of any SMTP
+        # server (RFC 5321 §4.5.1) and is where the DMARC record sends its
+        # aggregate reports (rua); abuse@ is where receivers report abuse. Both
+        # are mailing lists delivering to the admin mailbox pre-created above:
+        # the MailingList object takes recipients by address, local accounts
+        # included, whereas an alias on an account signed in through the OIDC
+        # directory is not documented by Stalwart (spec QM1). Set fields are
+        # JSON objects keyed by member, hence {address: True}.
+        {"@type": "upsert", "object": "MailingList", "matchOn": ["name"],
+         "value": {
+             "ml0": {"name": "postmaster", "domainId": "#dom0",
+                     "description": "RFC 5321 postmaster and DMARC reports",
+                     "recipients": {f"{ADMIN_USER}@{DOMAIN}": True}},
+             "ml1": {"name": "abuse", "domainId": "#dom0",
+                     "description": "Abuse reports",
+                     "recipients": {f"{ADMIN_USER}@{DOMAIN}": True}}}},
         # Announce a FQDN in the SMTP greeting instead of the pod hostname
         # ("stalwart-0"). Receivers check that the HELO name is a FQDN
         # consistent with the sending IP's PTR, so this must match the reverse

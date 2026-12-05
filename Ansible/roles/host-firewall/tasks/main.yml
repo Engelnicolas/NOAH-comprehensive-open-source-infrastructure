@@ -1,0 +1,185 @@
+---
+# NOAH role: host-firewall (hebergement-ovh-baremetal.md §5, decision H4)
+#
+# On AWS the security group closes everything but 22, 6443, 80 and 443. On a
+# machine without one, the API server, the kubelet and etcd listen on every
+# interface from the end of the bootstrap. This role closes the input chain
+# BEFORE K3s is installed.
+#
+# Off by default on AWS (the security group already does it), on by default
+# elsewhere: `cluster bootstrap --host-firewall / --no-host-firewall`.
+#
+# A wrong rule cuts SSH, and a remote physical machine has no guaranteed
+# rescue console. Hence the three steps of §5.3:
+#   1. schedule the rollback (systemd-run timer),
+#   2. load the rules, then open a NEW SSH connection,
+#   3. if it succeeds, cancel the rollback and make the rules persistent.
+# The rules are staged in a .pending file and only become the boot-time file
+# after step 3, so a reboot during the window cannot bring back bad rules.
+
+# ---------------------------------------------------------------------------
+# Refusals
+# ---------------------------------------------------------------------------
+
+- name: Refuse a missing or world-open operator_cidr
+  assert:
+    that:
+      - operator_cidr | default('') | trim | length > 0
+      - operator_cidr | trim not in ['0.0.0.0/0', '0.0.0.0', '::/0']
+      - operator_cidr | trim is match('^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$')
+    fail_msg: >-
+      host-firewall needs operator_cidr: the only IPv4 address or prefix
+      allowed to reach SSH (22) and the Kubernetes API (6443), for example
+      203.0.113.7/32. Empty or 0.0.0.0/0 is refused: it would open both to
+      the Internet. Pass `cluster bootstrap --operator-cidr <your-ip>/32`.
+    quiet: true
+
+- name: Detect an active ufw or firewalld
+  shell: |
+    for unit in ufw firewalld; do
+      if systemctl is-active --quiet "$unit"; then echo "$unit"; fi
+    done
+  args:
+    executable: /bin/bash
+  register: host_firewall_existing
+  changed_when: false
+
+- name: Refuse to install over another active firewall
+  fail:
+    msg: >-
+      {{ host_firewall_existing.stdout_lines | join(' and ') }} is active on
+      this host. Two filters that contradict each other are hard to diagnose.
+      Disable it, or pass --force-host-firewall to install noah_host anyway.
+  when:
+    - host_firewall_existing.stdout_lines | length > 0
+    - not (host_firewall_force | bool)
+
+- name: Install nftables
+  apt:
+    name:
+      - nftables
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Create the nftables include directory
+  file:
+    path: /etc/nftables.d
+    state: directory
+    mode: "0755"
+
+- name: Stage the rules
+  template:
+    src: noah-host.nft.j2
+    dest: /etc/nftables.d/noah-host.nft.pending
+    mode: "0644"
+
+- name: Check the staged rules without loading them
+  command: /usr/sbin/nft -c -f /etc/nftables.d/noah-host.nft.pending
+  changed_when: false
+
+# ---------------------------------------------------------------------------
+# Step 1 — rollback first (test T4 guards the order)
+# ---------------------------------------------------------------------------
+# A transient timer owned by PID 1, not by the SSH session: it must fire even
+# if the session that created it is cut (hypothesis Q8). The rollback removes
+# the new table and reloads the previously confirmed file, if any.
+
+- name: Clear a rollback timer left by a previous run
+  shell: |
+    systemctl stop noah-host-firewall-rollback.timer noah-host-firewall-rollback.service 2>/dev/null || true
+    systemctl reset-failed noah-host-firewall-rollback.timer noah-host-firewall-rollback.service 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Schedule the automatic rollback
+  command: >-
+    systemd-run --unit=noah-host-firewall-rollback
+    --on-active={{ host_firewall_rollback_seconds }}
+    --description="NOAH host-firewall rollback"
+    /bin/sh -c 'nft destroy table inet noah_host;
+    if [ -f /etc/nftables.d/noah-host.nft ]; then nft -f /etc/nftables.d/noah-host.nft; fi'
+
+# ---------------------------------------------------------------------------
+# Step 2 — load, then prove a NEW connection still gets in
+# ---------------------------------------------------------------------------
+
+- name: Load the staged rules
+  command: /usr/sbin/nft -f /etc/nftables.d/noah-host.nft.pending
+
+- name: Confirm SSH access with a new connection
+  block:
+    # Established connections are accepted by rule 2, so the current session
+    # proves nothing. Drop Ansible's persistent connection and open another.
+    - name: Close the persistent SSH connection
+      meta: reset_connection
+
+    - name: Open a new SSH connection
+      wait_for_connection:
+        timeout: 45
+        sleep: 5
+
+  rescue:
+    - name: Wait for the rollback to restore access
+      pause:
+        seconds: "{{ host_firewall_rollback_seconds | int + 15 }}"
+
+    - name: Fail with the cause
+      fail:
+        msg: >-
+          After loading table inet noah_host, a new SSH connection was refused.
+          The rollback timer removes the table {{ host_firewall_rollback_seconds }}
+          seconds after it was scheduled. The likely cause is operator_cidr
+          ({{ operator_cidr }}): it must contain the address this workstation
+          reaches the node from.
+
+# ---------------------------------------------------------------------------
+# Step 3 — confirmed: cancel the rollback, persist
+# ---------------------------------------------------------------------------
+
+- name: Cancel the rollback
+  command: systemctl stop noah-host-firewall-rollback.timer
+
+- name: Make the confirmed rules the boot-time rules
+  command: mv /etc/nftables.d/noah-host.nft.pending /etc/nftables.d/noah-host.nft
+
+# Deliberately NOT nftables.service: /etc/nftables.conf starts with
+# `flush ruleset` and would wipe the iptables-nft rules of K3s and Cilium.
+- name: Install the unit that loads the rules at boot
+  copy:
+    dest: /etc/systemd/system/noah-host-firewall.service
+    mode: "0644"
+    content: |
+      # Managed by NOAH — Ansible role host-firewall.
+      [Unit]
+      Description=NOAH host input filter (table inet noah_host)
+      Before=network-pre.target k3s.service
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/noah-host.nft
+      ExecStop=/usr/sbin/nft destroy table inet noah_host
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable the unit
+  systemd:
+    name: noah-host-firewall
+    enabled: yes
+    daemon_reload: yes
+
+- name: Verify the table is in force
+  command: /usr/sbin/nft list table inet noah_host
+  register: noah_host_table
+  changed_when: false
+
+- name: Fail when the input policy is not drop
+  fail:
+    msg: >-
+      table inet noah_host is loaded but its input chain does not drop by
+      default. The node would stay open to the Internet.
+  when: "'policy drop' not in noah_host_table.stdout"

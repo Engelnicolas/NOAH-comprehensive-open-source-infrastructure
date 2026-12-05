@@ -93,37 +93,51 @@ def _infer_previous_domain(gitops_dir: Path, current_domain: str) -> str | None:
 _STALWART_ENTRY = "  - stalwart"
 
 
+def stalwart_enabled(gitops_dir: Path) -> bool:
+    """Whether apps-extra/kustomization.yaml currently lists Stalwart."""
+    kustomization = gitops_dir / "apps-extra" / "kustomization.yaml"
+    return kustomization.exists() and _STALWART_ENTRY in kustomization.read_text().splitlines()
+
+
+# Every kustomization.yaml that lists Stalwart, toggled together. apps-extra
+# carries the server and its pod policies; network-policies carries its HOST
+# policy (mail ports on the node), which must land in the same stage as the
+# other host policy, never before it (DESIGN.md F10).
+_STALWART_KUSTOMIZATIONS = ("apps-extra", "network-policies")
+
+
 def _set_stalwart_enabled(gitops_dir: Path, enabled: bool, print_status) -> None:
-    """Add or remove the `stalwart` entry in apps-extra/kustomization.yaml.
+    """Add or remove the `stalwart` entry in every kustomization that lists it.
 
     Stalwart is opt-in: a default install leaves it out of the Flux
-    reconciliation graph because delivering real mail needs AWS-level
-    prerequisites (outbound TCP 25, a PTR record) that no manifest provides.
-    Only the Kustomization entry is toggled — the manifests under
-    apps-extra/stalwart/ and the rendered stalwart-* Secrets are unaffected,
-    so enabling it later needs no other change.
+    reconciliation graph because delivering real mail needs prerequisites at
+    the host's provider (outbound TCP 25, a PTR record) that no manifest provides.
+    Only the Kustomization entries are toggled — the manifests under
+    apps-extra/stalwart/ and network-policies/stalwart/ and the rendered
+    stalwart-* Secrets are unaffected, so enabling it later needs no other change.
     """
-    kustomization = gitops_dir / "apps-extra" / "kustomization.yaml"
-    if not kustomization.exists():
+    files = [gitops_dir / name / "kustomization.yaml" for name in _STALWART_KUSTOMIZATIONS]
+    missing = [str(f) for f in files if not f.exists()]
+    if missing:
         raise RuntimeError(
-            f"{kustomization} not found — cannot toggle the Stalwart entry. "
+            f"{', '.join(missing)} not found — cannot toggle the Stalwart entry. "
             "The gitops/ tree looks incomplete."
         )
 
-    lines = kustomization.read_text().splitlines()
-    if enabled == (_STALWART_ENTRY in lines):
-        return
-
-    if enabled:
-        lines.append(_STALWART_ENTRY)
-    else:
-        lines.remove(_STALWART_ENTRY)
-    kustomization.write_text("\n".join(lines) + "\n")
-    print_status(
-        f"[SUCCESS] Stalwart {'added to' if enabled else 'removed from'} "
-        "apps-extra/kustomization.yaml",
-        "SUCCESS",
-    )
+    for kustomization in files:
+        lines = kustomization.read_text().splitlines()
+        if enabled == (_STALWART_ENTRY in lines):
+            continue
+        if enabled:
+            lines.append(_STALWART_ENTRY)
+        else:
+            lines.remove(_STALWART_ENTRY)
+        kustomization.write_text("\n".join(lines) + "\n")
+        print_status(
+            f"[SUCCESS] Stalwart {'added to' if enabled else 'removed from'} "
+            f"{kustomization.parent.name}/kustomization.yaml",
+            "SUCCESS",
+        )
 
 
 def _indent_pem(pem: str, indent: str = "    ") -> str:
@@ -679,7 +693,7 @@ def setup_gitops(
 
     When `node_public_ip` is provided, the ${NODE_PUBLIC_IP} placeholder (used by
     nginx-ingress' publish-status-address) is substituted too, so external-dns
-    publishes DNS records pointing at the node's reachable public IP (EC2 EIP).
+    publishes DNS records pointing at the node's fixed public IP.
 
     `with_stalwart` opts the mail server into the Flux reconciliation graph. It
     is not sticky: the apps-extra Kustomization is rewritten to match on every
@@ -818,6 +832,6 @@ def setup_gitops(
     # with this value if --domain changes.
     if store.get_cluster_domain() != domain:
         store.set_cluster_domain(domain)
-    # Same for the node public IP, so a later run can swap it if the EIP changes.
+    # Same for the node public IP, so a later run can swap it if the address changes.
     if node_public_ip and store.get_node_public_ip() != node_public_ip:
         store.set_node_public_ip(node_public_ip)

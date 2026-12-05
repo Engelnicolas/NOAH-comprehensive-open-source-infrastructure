@@ -51,6 +51,103 @@ _RULE = "─" * 60
 Row = tuple[str, bool, str]
 
 
+# ---------------------------------------------------------------------------
+# Host firewall (docs/DESIGN.md F2, F13)
+# ---------------------------------------------------------------------------
+
+# Numeric identity of the local node in Cilium (reserved:host).
+HOST_IDENTITY = "1"
+
+
+def _cilium_agents() -> list[tuple[str, str]]:
+    """(pod, node) for every Cilium agent."""
+    r = subprocess.run(
+        ["kubectl", "-n", "kube-system", "get", "pods", "-l", "k8s-app=cilium",
+         "-o", "jsonpath={range .items[*]}{.metadata.name} {.spec.nodeName}{\"\\n\"}{end}"],
+        capture_output=True, text=True, check=False,
+    )
+    if r.returncode != 0:
+        return []
+    return [tuple(line.split()) for line in r.stdout.splitlines() if len(line.split()) == 2]
+
+
+def _agent_exec(pod: str, *cmd: str) -> tuple[int, str]:
+    try:
+        r = subprocess.run(
+            ["kubectl", "-n", "kube-system", "exec", pod, "-c", "cilium-agent", "--", *cmd],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        return r.returncode, r.stdout
+    except subprocess.TimeoutExpired:
+        return 124, ""
+
+
+def parse_host_firewall(status_text: str) -> tuple[bool, str]:
+    """F2: `Host firewall: Enabled [ens5]` is the only acceptable state. An
+    empty device list means auto-detection found nothing to filter."""
+    for line in status_text.splitlines():
+        if line.strip().startswith("Host firewall:"):
+            value = line.split(":", 1)[1].strip()
+            devices = value[value.find("[") + 1:value.find("]")] if "[" in value else ""
+            return value.startswith("Enabled") and bool(devices.strip()), value
+    return False, "no `Host firewall` line in cilium-dbg status"
+
+
+def summarise_host_drops(observe_jsonl: str) -> tuple[int, list[str]]:
+    """F13: count the flows dropped towards the node and name the three most
+    frequent (source, destination port) pairs."""
+    pairs: dict[str, int] = {}
+    total = 0
+    for line in observe_jsonl.splitlines():
+        try:
+            flow = json.loads(line).get("flow", {})
+        except json.JSONDecodeError:
+            continue
+        if not flow:
+            continue
+        total += 1
+        source = flow.get("IP", {}).get("source", "?")
+        l4 = flow.get("l4", {})
+        proto = next(iter(l4), "")
+        port = l4.get(proto, {}).get("destination_port", "")
+        key = f"{source} → {proto.lower()}/{port}" if proto else source
+        pairs[key] = pairs.get(key, 0) + 1
+    top = sorted(pairs.items(), key=lambda kv: -kv[1])[:3]
+    return total, [f"{key} ×{count}" for key, count in top]
+
+
+def host_firewall_rows() -> tuple[list[Row], list[str]]:
+    """One row per node (F2: enabled on a device) and drop notes (F13)."""
+    rows: list[Row] = []
+    notes: list[str] = []
+    for pod, node in _cilium_agents():
+        rc, out = _agent_exec(pod, "cilium-dbg", "status")
+        ok, detail = parse_host_firewall(out) if rc == 0 else (False, "cilium-dbg status failed")
+        rows.append((node, ok, detail))
+        rc, out = _agent_exec(pod, "hubble", "observe", "--verdict", "DROPPED",
+                              "--to-identity", HOST_IDENTITY, "--since", "1h", "-o", "json")
+        if rc != 0:
+            notes.append(f"{node}: drops not readable from the agent (hubble CLI, QH12)")
+            continue
+        total, top = summarise_host_drops(out)
+        if total:
+            notes.append(f"{node}: {total} flow(s) to the node dropped in the last hour — "
+                         + "; ".join(top))
+    return rows, notes
+
+
+def print_host_firewall(rows: list[Row], notes: list[str]) -> None:
+    click.echo(click.style("\n Host firewall", bold=True))
+    if not rows:
+        click.echo(click.style("   (no Cilium agent found)", fg="yellow"))
+    for name, ok, msg in rows:
+        icon = click.style("✔", fg="green") if ok else click.style("✗", fg="red", bold=True)
+        click.echo(f"   {icon}  {name}" + click.style(f"  — {msg}", fg="bright_black"))
+    for note in notes:
+        # A scan from the Internet produces legitimate drops: warn, never fail.
+        click.echo(click.style(f"   ! {note}", fg="yellow"))
+
+
 def _kubectl_available() -> bool:
     return shutil.which("kubectl") is not None
 
@@ -103,8 +200,9 @@ def _all_ready(ks_rows: list[Row], hr_rows: list[Row]) -> bool:
 def _node_internal_ips() -> list[str]:
     """Node InternalIPs via kubectl — the DNS-independent connect targets for the
     URL probe. nginx binds the node's :443 (hostPort), so these reach the same
-    ingress as the public hostname, yet unlike the public EIP they're reachable
-    from the node itself (AWS 1:1 NAT has no hairpin to the instance's own EIP)."""
+    ingress as the public hostname, yet unlike the public address they're
+    reachable from the node itself (behind 1:1 NAT or a router there is no
+    hairpin to the host's own public address)."""
     data, _ = _get_json("nodes")
     if not data:
         return []
@@ -175,8 +273,8 @@ def _check_urls(domain: str, timeout: int = 10) -> list[Row]:
     """Probe each service URL once; returns one (url, reachable, detail) Row each.
 
     DNS-independent: connects to node-local addresses (the node's InternalIP, then
-    loopback) rather than resolving the public hostname. On the single-node EC2 the
-    public EIP isn't reachable from the node (AWS 1:1 NAT has no hairpin) and public
+    loopback) rather than resolving the public hostname. Behind 1:1 NAT (AWS) or a
+    router the public address isn't reachable from the node (no hairpin) and public
     DNS may not resolve on the node yet — both would surface as a false 'timed out'.
     SNI/Host stays the service host so TLS still validates against the LE cert."""
     connect_ips = _node_internal_ips()
@@ -350,8 +448,18 @@ def verify_deployment(domain: str | None = None, timeout: int = 600,
                 break
             time.sleep(min(poll_interval, max(remaining, 1)))
 
-    success = flux_ok and (url_rows is None or _all_urls_ok(url_rows))
+    # F2: once Flux has converged, every agent must report the host firewall
+    # enabled on a device. F13: drops towards the node are reported, not fatal.
+    fw_rows: list[Row] = []
+    fw_notes: list[str] = []
+    if flux_ok:
+        fw_rows, fw_notes = host_firewall_rows()
+
+    success = (flux_ok and (url_rows is None or _all_urls_ok(url_rows))
+               and bool(fw_rows) and all(ok for _, ok, _ in fw_rows))
     _print_summary(ks_rows, hr_rows, success, url_rows, domain)
+    if flux_ok:
+        print_host_firewall(fw_rows, fw_notes)
     # Surface the admin login only once the deployment fully succeeded (URLs
     # validated), so the operator can sign in immediately.
     if success and domain:

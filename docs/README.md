@@ -9,6 +9,7 @@ the overview and the "How it works" diagram.
 |---|---|
 | [Deployment Guide](DEPLOYMENT_GUIDE.md) | go from nothing to a running platform: requirements, the six steps, DNS, mail prerequisites, teardown, troubleshooting |
 | [Operations Guide](OPERATIONS_GUIDE.md) | run it: GitOps changes, secrets and rotation, Garage, mail, SSO, scaling, DNS, disaster recovery |
+| [Design record](DESIGN.md) | know why it is built this way: every decision and test identifier cited in the code (`G19`, `N9`, `H4`, `T2`…), deviations found in deployment, open items |
 | [`Infra/README.md`](../Infra/README.md) | understand the machine layer: OpenTofu on AWS, the `infra-inventory.json` contract, costs, `power_state`, destroy |
 | [`Infra/baremetal/README.md`](../Infra/baremetal/README.md) | run Garage on physical machines, and what production needs that development does not |
 | [`Infra/aws/launch-templates/`](../Infra/aws/launch-templates/README.md) | see the EC2 launch templates OpenTofu replaced (reference only) |

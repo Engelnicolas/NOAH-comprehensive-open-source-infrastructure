@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="t d">
   <title id="t">NOAH deployment, step by step</title>
-  <desc id="d">Once: setup initialize and garage admin init. Storage tier, cloud target only: 1 garage infra apply creates the machines with OpenTofu, 2 garage nat routes the private subnet through the compute node, 3 garage deploy and garage provision install Garage and create the buckets and keys. Cluster, every target: 4 setup gitops and git push, 5 cluster bootstrap installs K3s, Cilium and Flux and delivers the secrets, 6 cluster verify waits for Flux to converge. On an existing host, start at step 4.</desc>
+  <desc id="d">Once: setup initialize and garage admin init. Storage tier, cloud target only: 1 garage infra apply creates the machines with OpenTofu, 2 garage nat routes the private subnet through the compute node, 3 garage deploy and garage provision install Garage and create the buckets and keys. Cluster, every target: 4 setup gitops and git push, 5 cluster bootstrap installs K3s, Cilium and Flux and delivers the secrets, 6 cluster verify waits for Flux to converge. On an existing host, run cluster preflight, then start at step 4; cluster bootstrap closes it with a host firewall first.</desc>
   <defs>
     <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0L10 5L0 10z" fill="#22D3EE"/>
@@ -23,7 +23,7 @@
     <!-- Row labels -->
     <text x="40" y="124" font-size="15" font-weight="700" fill="#C4B5FD">STORAGE TIER · cloud target only</text>
     <text x="40" y="344" font-size="15" font-weight="700" fill="#A5F3FC">CLUSTER · every target</text>
-    <text x="1240" y="344" text-anchor="end" font-size="14" fill="#9CA3AF">On an existing host, start at step 4.</text>
+    <text x="1240" y="344" text-anchor="end" font-size="14" fill="#9CA3AF">On an existing host: cluster preflight, then step 4.</text>
 
     <!-- Row 1 -->
     <g>

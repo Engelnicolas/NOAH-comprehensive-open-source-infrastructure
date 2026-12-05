@@ -5,7 +5,8 @@
 # (`ingress: []`) has no rule and would leave the policy inert. enableDefaultDeny
 # is set explicitly so the intent does not depend on that inference.
 #
-# Host -> pod traffic (kubelet probes) stays allowed: hostFirewall is off.
+# Host -> pod traffic (kubelet probes) is allowed by allow-host-to-pods.yaml:
+# with hostFirewall on, Cilium no longer allows it implicitly (QH13).
 # Nothing may ever allow 169.254.169.254 (cloud metadata) or, towards the
 # Garage segment, ports 22, 3901 and 3903: their absence IS the measure.
 apiVersion: cilium.io/v2

@@ -27,6 +27,10 @@
 #   flux_branch      defaults to main
 #   flux_path        defaults to clusters/production
 #   github_owner     overrides the owner inferred from flux_repo
+#   host_firewall    bool, default false: run the host-firewall role (nftables
+#                    input filter) before K3s. Needs operator_cidr.
+#   operator_cidr    source allowed to reach 22 and 6443 (host-firewall)
+#   host_firewall_mail  bool: also open the mail ports (Stalwart enabled)
 
 - name: NOAH bootstrap — phase 1, OS prerequisites on all nodes
   hosts: k3s_nodes
@@ -37,6 +41,11 @@
     ha_mode: "{{ ha_mode | default(false) | bool }}"
   roles:
     - role: common
+    # Before K3s: on a machine no security group protects, the API server,
+    # kubelet and etcd would otherwise be reachable from the Internet
+    # (hebergement-ovh-baremetal.md §5).
+    - role: host-firewall
+      when: host_firewall | default(false) | bool
 
 - name: NOAH bootstrap — phase 2, install primary K3s server (cluster-init)
   hosts: k3s_primary

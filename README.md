@@ -40,6 +40,7 @@ go near it.
 | 🌐 **DNS and TLS on autopilot** | external-dns writes the Cloudflare records, cert-manager gets Let's Encrypt certificates. |
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. A compromised cluster cannot erase its backups. |
 | ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state); bare metal uses the same hand-written inventory file. |
+| 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. OVHcloud and physical machines: code ready, not yet validated on real hardware. |
 | ✉️ **Mail, if you want it** | Stalwart (SMTP, IMAP, JMAP) is opt-in, signs users in through Authentik and relays the platform's notifications. |
 
 ## How it works
@@ -69,7 +70,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | Component | Role | Version |
 |---|---|---|
 | **K3s** | Kubernetes, embedded etcd | v1.30.5+k3s1 |
-| **Cilium** | eBPF CNI, Hubble network observability | chart ≥ 1.20.4 |
+| **Cilium** | eBPF CNI, Hubble network observability, host firewall (audit) | chart 1.20.x (`>=1.20.4 <1.21.0`, bounded while the host firewall is on) |
 | **FluxCD** | GitOps reconciliation | v2.10.0 |
 | **ingress-nginx** | L7 ingress on the node's :80/:443 (`hostPort`) | chart ≥ 4.15.1 |
 | **cert-manager** | Let's Encrypt certificates | chart ≥ 1.21.3 |
@@ -106,10 +107,13 @@ python3 noah.py garage nat       --from-infra Infra/aws/infra-inventory.json
 python3 noah.py garage deploy    --from-infra Infra/aws/infra-inventory.json --domain your-domain.com
 python3 noah.py garage provision --from-infra Infra/aws/infra-inventory.json
 
+# Outside AWS (OVHcloud instance, physical machine): check the host contract first
+python3 noah.py cluster preflight --node <node-ip> --node-ip <node-public-ip>
+
 # 4-6. Cluster (on an existing host, start here)
 python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip>
 git add gitops/ && git commit -m "chore: configure domain" && git push
-GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap
+GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap --operator-cidr <your-ip>/32
 python3 noah.py cluster verify              # 15 to 45 minutes
 python3 noah.py password show-password      # Authentik admin: akadmin
 ```
@@ -164,6 +168,10 @@ to the outside world from AWS needs AWS to lift its outbound port 25 block; see
   5.10 or newer for Cilium's eBPF datapath, NVMe or SSD for
   `/var/lib/rancher/k3s`. Garage nodes: 2 vCPU, 4 GB, one data disk (two, mirrored, in
   production).
+- **Host contract:** outside AWS the node also needs a **fixed** public IPv4 address,
+  passwordless `sudo`, no network inside `10.42.0.0/16` or `10.43.0.0/16`, and a
+  synchronised clock. `cluster preflight` checks the whole contract; see the
+  [Deployment Guide](docs/DEPLOYMENT_GUIDE.md#a-host-outside-aws).
 - **Workstation:** Python 3.12+ (required by the pinned `ansible-core`), `kubectl`,
   `flux`, `age`, `sops`, and `tofu` for the AWS target.
 - **8 GB is not enough.** Authentik alone takes about 2 GB before Nextcloud, its database,

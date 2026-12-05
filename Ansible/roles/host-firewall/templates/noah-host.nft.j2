@@ -1,0 +1,59 @@
+# Managed by NOAH — Ansible role host-firewall (hebergement-ovh-baremetal.md §5).
+# Input filter of a node that no cloud security group protects.
+#
+# Its OWN table, like compute-nat: `destroy table` rather than `flush ruleset`,
+# so loading it never touches the iptables-nft rules of K3s and Cilium.
+#
+# NOT filtered here (§5.4): hostPort and NodePort traffic, which Cilium's
+# kube-proxy replacement translates in eBPF before netfilter (hypothesis Q3).
+# The 80/443 and mail lines document the intent; they are not what opens them.
+destroy table inet noah_host
+table inet noah_host {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    # 1. Loopback: kubelet, Cilium (k8sServiceHost 127.0.0.1) and the API
+    #    server talk to each other here, as does traffic to the node's own
+    #    addresses.
+    iif "lo" accept
+
+    # 2. Replies to connections the node opened.
+    ct state established,related accept
+    ct state invalid drop
+
+    # 3. Pods to the host (API server through the kubernetes Service, CoreDNS
+    #    to the API, Hubble). Interface names are hypothesis Q3: verify them
+    #    on a live cluster before relying on this table outside AWS.
+    iifname "cilium_host" accept
+    iifname "cilium_net" accept
+    iifname "lxc*" accept
+
+    # 4. ICMP: echo and path errors (PMTU discovery must keep working).
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+    # IPv6 is out of scope, but an inet table also filters it: keep neighbour
+    # discovery alive so the host's own IPv6 does not silently break.
+    meta l4proto ipv6-icmp accept
+
+    # DHCPv4 client replies (OVH instances and most LANs lease their address):
+    # a broadcast OFFER/ACK is not tracked as a reply.
+    udp sport 67 udp dport 68 accept
+
+    # 5-6. SSH and Kubernetes API, from the operator only.
+    ip saddr {{ operator_cidr }} tcp dport { 22, 6443 } accept
+
+    # 7. Web, for everyone.
+    tcp dport { 80, 443 } accept
+{% if host_firewall_mail | bool %}
+
+    # 8. Mail, because Stalwart is enabled.
+    tcp dport { 25, 465, 587, 143, 993 } accept
+{% endif %}
+{% if groups['k3s_nodes'] | default([]) | length > 1 %}
+
+    # 9. Other cluster nodes (multi-node): etcd, kubelet, VXLAN, Cilium health.
+{% for address in host_firewall_cluster_nodes | unique %}
+    ip saddr {{ address }} accept
+{% endfor %}
+{% endif %}
+  }
+}
