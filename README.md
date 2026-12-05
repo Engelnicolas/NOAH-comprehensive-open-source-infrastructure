@@ -70,7 +70,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | Component | Role | Version |
 |---|---|---|
 | **K3s** | Kubernetes, embedded etcd | v1.30.5+k3s1 |
-| **Cilium** | eBPF CNI, Hubble network observability | chart ≥ 1.20.4 |
+| **Cilium** | eBPF CNI, Hubble network observability, host firewall (audit) | chart 1.20.x (`>=1.20.4 <1.21.0`, bounded while the host firewall is on) |
 | **FluxCD** | GitOps reconciliation | v2.10.0 |
 | **ingress-nginx** | L7 ingress on the node's :80/:443 (`hostPort`) | chart ≥ 4.15.1 |
 | **cert-manager** | Let's Encrypt certificates | chart ≥ 1.21.3 |
@@ -113,7 +113,7 @@ python3 noah.py cluster preflight --node <node-ip> --node-ip <node-public-ip>
 # 4-6. Cluster (on an existing host, start here)
 python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip>
 git add gitops/ && git commit -m "chore: configure domain" && git push
-GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap   # outside AWS: --operator-cidr <your-ip>/32
+GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap --operator-cidr <your-ip>/32
 python3 noah.py cluster verify              # 15 to 45 minutes
 python3 noah.py password show-password      # Authentik admin: akadmin
 ```

@@ -220,10 +220,10 @@ def _validate_operator_cidr(operator_cidr: str | None) -> str:
     import ipaddress
     if not operator_cidr:
         raise click.UsageError(
-            "The host firewall needs --operator-cidr <your-ip>/32: the only source "
-            "allowed to reach SSH and the Kubernetes API. Outside AWS nothing else "
-            "closes them (hebergement-ovh-baremetal.md H4). Pass --no-host-firewall "
-            "only if another firewall already filters this host."
+            "--operator-cidr <your-ip>/32 is required: the only source allowed to "
+            "reach SSH and the Kubernetes API. The Cilium host policy uses it on "
+            "every target, and so does the nftables host firewall outside AWS "
+            "(docs/DESIGN.md F6, H4)."
         )
     try:
         network = ipaddress.IPv4Network(operator_cidr, strict=False)
@@ -281,8 +281,9 @@ def _validate_operator_cidr(operator_cidr: str | None) -> str:
                    '(role host-firewall). Default: off on the AWS target, whose '
                    'security group filters; on everywhere else.')
 @click.option('--operator-cidr', default=None,
-              help='Only source allowed to reach SSH and the Kubernetes API through '
-                   'the host firewall, e.g. 203.0.113.7/32. Required with --host-firewall.')
+              help='Only source allowed to reach SSH and the Kubernetes API, e.g. '
+                   '203.0.113.7/32. Required: the Cilium host policy (every target) and '
+                   'the nftables host firewall use it.')
 @click.option('--force-host-firewall', is_flag=True, default=False,
               help='Install the host firewall even over an active ufw or firewalld.')
 @click.option('--skip-preflight', is_flag=True, default=False,
@@ -300,8 +301,9 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     # The AWS target is recognised by its live inventory (deleted on destroy).
     if host_firewall is None:
         host_firewall = _inventory_node_ip(Path(__file__).parent) is None
-    if host_firewall:
-        operator_cidr = _validate_operator_cidr(operator_cidr)
+    # Required on every target, AWS included (DESIGN.md F6): the Cilium host
+    # policy opens SSH and the API to it through cluster-vars.
+    operator_cidr = _validate_operator_cidr(operator_cidr)
 
     # Same fallback pattern as --node below: `setup gitops` records the domain
     # in the canonical store, and gitops/ lives in this repo, so its origin

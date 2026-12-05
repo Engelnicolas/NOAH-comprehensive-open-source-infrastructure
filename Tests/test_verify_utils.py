@@ -166,12 +166,17 @@ class TestCheckUrls:
 _READY_ROWS = [("ns/x", True, "")]
 
 
-def _patch_env():
-    """Common patches: kubectl present, kubeconfig resolved, all Flux resources ready."""
+_FIREWALL_ON = ([("node-1", True, "Enabled [ens5]")], [])
+
+
+def _patch_env(firewall=_FIREWALL_ON):
+    """Common patches: kubectl present, kubeconfig resolved, all Flux resources
+    ready, host firewall enabled on a device."""
     return [
         patch.object(vu, "_kubectl_available", return_value=True),
         patch("Scripts.cluster_create.flux_utils._require_kubeconfig"),
         patch.object(vu, "_collect", return_value=(list(_READY_ROWS), "")),
+        patch.object(vu, "host_firewall_rows", return_value=firewall),
     ]
 
 
@@ -205,6 +210,36 @@ class TestVerifyDeployment:
                 p.stop()
         assert ok is False
 
+    def test_fails_when_host_firewall_is_not_on_a_device(self):
+        """F2: Flux green but the host firewall filters nothing."""
+        patches = _patch_env(firewall=([("node-1", False, "Enabled []")], []))
+        for p in patches:
+            p.start()
+        try:
+            with patch.object(vu, "_check_urls",
+                              return_value=[("https://auth.example.org", True, "HTTP 200")]):
+                ok = vu.verify_deployment(domain="example.org", timeout=1, url_timeout=1)
+        finally:
+            for p in patches:
+                p.stop()
+        assert ok is False
+
+    def test_drops_warn_but_do_not_fail(self):
+        """F13: a port scan from the Internet produces legitimate drops."""
+        patches = _patch_env(firewall=([("node-1", True, "Enabled [ens5]")],
+                                       ["node-1: 12 flow(s) dropped"]))
+        for p in patches:
+            p.start()
+        try:
+            with patch.object(vu, "_check_urls",
+                              return_value=[("https://auth.example.org", True, "HTTP 200")]), \
+                 patch.object(vu, "_print_admin_credentials"):
+                ok = vu.verify_deployment(domain="example.org", timeout=1, url_timeout=1)
+        finally:
+            for p in patches:
+                p.stop()
+        assert ok is True
+
     def test_flux_only_verdict_when_no_domain(self):
         patches = _patch_env()
         for p in patches:
@@ -222,3 +257,37 @@ class TestVerifyDeployment:
         with patch.object(vu, "_kubectl_available", return_value=False):
             ok = vu.verify_deployment(domain="example.org", timeout=1, url_timeout=1)
         assert ok is False
+
+
+# ---------------------------------------------------------------------------
+# Host firewall report (docs/DESIGN.md F2, F13)
+# ---------------------------------------------------------------------------
+
+class TestHostFirewallReport:
+    def test_enabled_on_a_device_is_ok(self):
+        from Scripts.cluster_create.verify_utils import parse_host_firewall
+        ok, detail = parse_host_firewall("KubeProxyReplacement: True\nHost firewall:  Enabled   [ens5]\n")
+        assert ok and "ens5" in detail
+
+    def test_empty_device_list_fails(self):
+        """F2: auto-detection that found nothing filters nothing."""
+        from Scripts.cluster_create.verify_utils import parse_host_firewall
+        assert not parse_host_firewall("Host firewall:  Enabled   []\n")[0]
+
+    def test_disabled_or_missing_fails(self):
+        from Scripts.cluster_create.verify_utils import parse_host_firewall
+        assert not parse_host_firewall("Host firewall:  Disabled\n")[0]
+        assert not parse_host_firewall("KubeProxyReplacement: True\n")[0]
+
+    def test_drops_are_counted_and_ranked(self):
+        import json
+
+        from Scripts.cluster_create.verify_utils import summarise_host_drops
+        def flow(src, port):
+            return json.dumps({"flow": {"IP": {"source": src},
+                                        "l4": {"TCP": {"destination_port": port}}}})
+        text = "\n".join([flow("198.51.100.9", 10250)] * 3 + [flow("203.0.113.4", 2379),
+                                                              "not json", ""])
+        total, top = summarise_host_drops(text)
+        assert total == 4
+        assert top[0] == "198.51.100.9 → tcp/10250 ×3"

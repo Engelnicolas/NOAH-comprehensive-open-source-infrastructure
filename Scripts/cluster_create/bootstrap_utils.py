@@ -725,8 +725,11 @@ def run_bootstrap(
     if k3s_version:
         extra_vars["k3s_version"] = k3s_version
     extra_vars["host_firewall"] = bool(host_firewall)
-    if host_firewall:
+    # Always: the flux-bootstrap role seeds it into cluster-vars for the Cilium
+    # host policy (DESIGN.md F6), whether or not nftables runs.
+    if operator_cidr:
         extra_vars["operator_cidr"] = operator_cidr
+    if host_firewall:
         extra_vars["host_firewall_mail"] = with_stalwart
         extra_vars["host_firewall_force"] = bool(host_firewall_force)
     # Seed the operator-declared node public IP (recorded by `setup gitops
@@ -762,8 +765,9 @@ def run_bootstrap(
     click.echo(f"   domain:    {domain}")
     click.echo(f"   flux repo: {ssh_url} (branch {flux_branch}, path {flux_path})")
     click.echo("   host firewall: " + (
-        f"on, SSH and API from {operator_cidr}" if host_firewall
-        else "off (a security group or another firewall must filter the node)"))
+        f"nftables on, SSH and API from {operator_cidr}" if host_firewall
+        else "nftables off (a security group filters the node)")
+        + f"; Cilium host policy: SSH and API from {operator_cidr}")
     click.echo("")
 
     with tempfile.TemporaryDirectory(prefix="noah-bootstrap-") as tmpdir:
@@ -954,5 +958,12 @@ def show_cluster_status_v2() -> int:
 
     click.echo("\n== hostPort reachability ==")
     click.echo(_host_port_report(_run))
+
+    # docs/DESIGN.md F2, F13: host firewall state and drops towards the node.
+    from Scripts.cluster_create.verify_utils import (
+        host_firewall_rows,
+        print_host_firewall,
+    )
+    print_host_firewall(*host_firewall_rows())
 
     return 0

@@ -309,6 +309,16 @@ PTR, outbound 25, the one restart) are in the
 interface, IMAP or JMAP); mail sent to them before that bounces. They
 sign in at `https://mail.<domain>/account/` with that address.
 
+**Role addresses.** `postmaster@<domain>` and `abuse@<domain>` are mailing lists
+delivering to `akadmin@<domain>`, declared in the apply plan. DMARC sends its aggregate
+reports to `postmaster@`.
+
+**DMARC policy.** The record is published with `p=none`: receivers report but do not
+filter. Once a message to Gmail and to Outlook shows `spf=pass`, `dkim=pass` and
+`dmarc=pass` in `Authentication-Results`, and aggregate reports arrive without alignment
+failures, set `p=quarantine` in `gitops/apps-extra/stalwart/dns-records.yaml` in a
+separate commit (`docs/DESIGN.md` M2).
+
 **Changing the configuration.** Stalwart's settings live in its datastore and
 are applied by the `stalwart-config` Job from the plan in
 `gitops/apps-extra/stalwart/apply-plan-configmap.yaml`. Flux re-creates that Job
@@ -482,7 +492,7 @@ An existing session proves nothing: established connections are always accepted.
 ### Two hypotheses to watch
 
 The role rests on two facts not yet observed on a live cluster
-(`Specs/hebergement-ovh-baremetal.md` Q3, Q8):
+(`docs/DESIGN.md`, open items Q3, Q8):
 
 - **Pods reach the host through `cilium_host`, `cilium_net` or `lxc*`.** If a pod cannot
   reach the API server (`kubectl logs` showing timeouts to `10.43.0.1:443`) while the
@@ -492,6 +502,56 @@ The role rests on two facts not yet observed on a live cluster
 - **The rollback timer survives the loss of the SSH session**, being owned by PID 1. Check
   it once by applying a wrong prefix on purpose: access must come back within three
   minutes.
+
+### Cilium host policies
+
+On every target, Cilium also filters what reaches the node (`hostFirewall`, decisions F1
+to F13 in `docs/DESIGN.md`), **in audit mode** like the rest of the baseline: verdicts
+are logged, nothing is dropped yet.
+
+| File | What it opens to the node |
+|---|---|
+| `gitops/network-policies/host.yaml` (`host-ingress`) | 22 and 6443 from `${OPERATOR_CIDR}`; API, kubelet, health and Hubble from the cluster; ICMP; DHCP replies; 80/443; the other nodes |
+| `gitops/network-policies/stalwart/host-policy.yaml` (`host-ingress-mail`) | the mail ports, listed only while Stalwart is enabled |
+| `gitops/network-policies/allow-host-to-pods.yaml` | the node to every pod (kubelet probes) |
+
+`OPERATOR_CIDR` is in the `cluster-vars` ConfigMap, seeded by `cluster bootstrap
+--operator-cidr`. To change it: `kubectl -n flux-system edit configmap cluster-vars`,
+then `flux reconcile kustomization network-policies`; mirror the change in the nftables
+table (see above), which must stay at least as open.
+
+**State and drops.** `cluster status` and `cluster verify` show, per node, `Host
+firewall: Enabled [<interface>]` and the flows dropped towards the node over the last
+hour. By hand, inside an agent:
+
+```bash
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status | grep 'Host firewall'
+HOST_EP=$(kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+  cilium-dbg endpoint get -l reserved:host -o 'jsonpath={$[0].id}')
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+  cilium-dbg monitor -t policy-verdict --related-to "$HOST_EP"
+```
+
+**First activation, unverified.** Nobody has yet watched this configuration on a cluster.
+Keep the provider console open and check, in this order: the host endpoint shows
+`Disabled (Audit)` (QH1); SSH and the API still answer from a new session (QH9: the
+cluster-wide `default-deny-all` must not select the host); the Garage nodes still reach
+the Internet through the compute node (QH3); pods stay `Ready` (QH13, kubelet probes).
+
+**Emergency: the node is unreachable.** From the provider console, on the node:
+
+```bash
+sudo crictl exec -it $(sudo crictl ps --name cilium-agent -q) \
+  sh -c 'cilium-dbg endpoint config $(cilium-dbg endpoint get -l reserved:host -o "jsonpath={\$[0].id}") PolicyAuditMode=Enabled'
+```
+
+Then `flux suspend kustomization network-policies` and delete the faulty policy. This
+is temporary: an agent restart enforces the policies again.
+
+**Turning it off.** Two commits, in this order: remove the host policies and let Flux
+prune them (the node is open again, no agent restart); then set `hostFirewall.enabled:
+false`, which restarts the Cilium agents. In the other order the restart itself is the
+outage.
 
 ---
 

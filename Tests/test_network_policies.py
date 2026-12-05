@@ -17,7 +17,12 @@ import yaml
 REPO_ROOT = Path(__file__).parent.parent
 BASELINE = REPO_ROOT / 'gitops/network-policies'
 STALWART = REPO_ROOT / 'gitops/apps-extra/stalwart/networkpolicy.yaml'
+# Host policy for the mail ports: listed only when Stalwart is enabled (F10).
+STALWART_HOST = BASELINE / 'stalwart/host-policy.yaml'
 POLICY_KINDS = {'CiliumNetworkPolicy', 'CiliumClusterwideNetworkPolicy'}
+# The only variables a policy may use: those the flux-bootstrap role seeds into
+# cluster-vars, which Flux substitutes into this Kustomization.
+CLUSTER_VARS = {'OPERATOR_CIDR'}
 
 # Ports of Kubernetes SERVICES that front a pod listening elsewhere. A policy
 # is evaluated on the pod port: one of these as a destination towards the
@@ -39,9 +44,14 @@ def _baseline_files():
     return [BASELINE / name for name in listed]
 
 
+def _policy_files():
+    files = [f for f in _baseline_files() if f.suffix == '.yaml']
+    return files + [STALWART, STALWART_HOST]
+
+
 def _all_policies():
     docs = []
-    for path in _baseline_files() + [STALWART]:
+    for path in _policy_files():
         docs += [d for d in _docs(path) if d.get('kind') in POLICY_KINDS]
     return docs
 
@@ -59,7 +69,7 @@ def _ports(rule):
 class TestKustomizationWiring:
     def test_every_policy_file_is_listed(self):
         on_disk = {p.name for p in BASELINE.glob('*.yaml')} - {'kustomization.yaml'}
-        listed = {p.name for p in _baseline_files()}
+        listed = {p.name for p in _baseline_files() if p.suffix == '.yaml'}
         assert on_disk == listed
 
     def test_flux_applies_the_baseline_last(self):
@@ -107,22 +117,36 @@ class TestDefaultDeny:
 
 
 class TestAllowRules:
+    # Legitimately portless: the kubelet probes any container port (QH13), and
+    # an ICMP rule has types instead of ports.
+    PORTLESS = 'allow-host-to-pods'
+
     def test_no_rule_is_empty(self):
         """Outside default-deny, an empty rule is a mistake, not an allow."""
         for policy in _all_policies():
-            if policy['metadata']['name'] == 'default-deny-all':
+            name = policy['metadata']['name']
+            if name == 'default-deny-all':
                 continue
             for direction, rule in _rules(policy):
-                assert rule, f"{policy['metadata']['name']}: empty {direction} rule"
-                assert _ports(rule), f"{policy['metadata']['name']}: {direction} rule without port"
+                assert rule, f"{name}: empty {direction} rule"
+                if 'icmps' in rule:
+                    continue
+                if name == self.PORTLESS:
+                    assert rule == {'fromEntities': ['host']}, name
+                    continue
+                assert _ports(rule), f"{name}: {direction} rule without port"
 
     def test_no_unsubstituted_variable(self):
         """Flux substitutes ${VAR}; a variable missing from cluster-vars breaks the apply."""
-        for path in _baseline_files() + [STALWART]:
-            assert '${' not in path.read_text(), path.name
+        import re
+        seeded = (REPO_ROOT / 'Ansible/roles/flux-bootstrap/tasks/main.yml').read_text()
+        for path in _policy_files():
+            for var in re.findall(r'\$\{([A-Z_]+)\}', path.read_text()):
+                assert var in CLUSTER_VARS, f'{path.name}: ${{{var}}}'
+                assert f'--from-literal={var}=' in seeded, f'{var} is not seeded in cluster-vars'
 
     def test_cloud_metadata_is_never_allowed(self):
-        for path in _baseline_files() + [STALWART]:
+        for path in _policy_files():
             text = '\n'.join(l for l in path.read_text().splitlines()
                              if not l.lstrip().startswith('#'))
             assert '169.254.169.254' not in text, path.name
@@ -230,3 +254,122 @@ class TestCiliumHelmRelease:
         # The backend stays the chart-managed Service: only the exposure is renamed.
         backend = ingress['spec']['rules'][0]['http']['paths'][0]['backend']['service']
         assert backend['name'] == 'hubble-ui'
+
+
+# ---------------------------------------------------------------------------
+# Host firewall (DESIGN.md F1-F13), tests TF1-TF10
+# ---------------------------------------------------------------------------
+
+def _host_policies():
+    return [d for d in _all_policies() if 'nodeSelector' in d['spec']]
+
+
+def _host(name):
+    (doc,) = [d for d in _host_policies() if d['metadata']['name'] == name]
+    return doc
+
+
+class TestHostFirewall:
+    @pytest.fixture
+    def helmrelease(self):
+        return yaml.safe_load(
+            (REPO_ROOT / 'gitops/infrastructure/cilium/helmrelease.yaml').read_text())
+
+    def test_tf1_enabled_without_devices(self, helmrelease):
+        values = helmrelease['spec']['values']
+        assert values['hostFirewall'] == {'enabled': True}
+        assert 'devices' not in values, 'an interface name is per target (F2)'
+
+    def test_tf2_host_policies_select_nodes_not_endpoints(self):
+        names = {d['metadata']['name'] for d in _host_policies()}
+        assert names == {'host-ingress', 'host-ingress-mail'}
+        for doc in _host_policies():
+            assert doc['kind'] == 'CiliumClusterwideNetworkPolicy'
+            assert 'endpointSelector' not in doc['spec']
+            assert 'egress' not in doc['spec'], 'host egress is out of scope (F4)'
+
+    def test_tf3_control_plane_never_open_to_world(self):
+        sensitive = {'22', '6443', '10250', '2379', '2380', '4244'}
+        for doc in _host_policies():
+            for _, rule in _rules(doc):
+                if {'world', 'all'} & set(rule.get('fromEntities', [])):
+                    assert not sensitive & set(_ports(rule)), doc['metadata']['name']
+        operator = [r for r in _host('host-ingress')['spec']['ingress'] if 'fromCIDR' in r]
+        assert operator == [{'fromCIDR': ['${OPERATOR_CIDR}'], 'toPorts': operator[0]['toPorts']}]
+        assert sorted(_ports(operator[0])) == ['22', '6443']
+        for _, rule in _rules(_host('host-ingress')):
+            if 'fromCIDR' not in rule:
+                assert '22' not in _ports(rule), 'SSH opened outside the operator rule'
+
+    def test_tf4_no_l7_rule_on_the_host(self):
+        for doc in _host_policies():
+            for _, rule in _rules(doc):
+                for tp in rule.get('toPorts', []):
+                    assert 'rules' not in tp, doc['metadata']['name']
+
+    def test_tf5_nftables_accepts_everything_cilium_opens(self):
+        """A flow passes only if both layers accept it: inclusion, not equality."""
+        import sys
+        sys.path.insert(0, str(REPO_ROOT / 'Tests'))
+        from test_host_firewall import render, rules as nft_rules
+        nft = nft_rules(render(operator_cidr='203.0.113.7/32', mail=True))
+        nft_text = '\n'.join(nft)
+        for doc in _host_policies():
+            for _, rule in _rules(doc):
+                entities = set(rule.get('fromEntities', []))
+                for tp in rule.get('toPorts', []):
+                    for port in tp['ports']:
+                        p, proto = port['port'], port['protocol']
+                        if 'fromCIDR' in rule:
+                            assert any(r.startswith('ip saddr 203.0.113.7/32') and p in r
+                                       for r in nft), f'operator {p}'
+                        elif 'world' in entities and proto == 'TCP':
+                            assert any('tcp dport' in r and f' {p}' in r and 'saddr' not in r
+                                       for r in nft), f'world tcp {p}'
+                        elif 'world' in entities and proto == 'UDP':
+                            assert f'udp dport {p} accept' in nft_text, f'world udp {p}'
+                if 'icmps' in rule:
+                    for name in ('echo-request', 'destination-unreachable',
+                                 'time-exceeded', 'parameter-problem'):
+                        assert name in nft_text, name
+
+    def test_tf6_audit_mode_still_committed(self, helmrelease):
+        assert helmrelease['spec']['values']['policyAuditMode'] is True
+
+    def test_tf7_mail_ports_only_in_the_stalwart_host_policy(self):
+        mail = {'25', '465', '587', '143', '993'}
+        for _, rule in _rules(_host('host-ingress')):
+            assert not mail & set(_ports(rule))
+        assert set(_ports(_host('host-ingress-mail')['spec']['ingress'][0])) == mail
+        listed = yaml.safe_load((BASELINE / 'kustomization.yaml').read_text())['resources']
+        assert 'stalwart' not in listed, 'Stalwart is opt-in: disabled by default'
+        sub = yaml.safe_load((BASELINE / 'stalwart/kustomization.yaml').read_text())
+        assert sub['resources'] == ['host-policy.yaml']
+
+    def test_tf8_icmp_errors_and_dhcp_replies(self):
+        ingress = _host('host-ingress')['spec']['ingress']
+        types = {f['type'] for r in ingress for i in r.get('icmps', []) for f in i['fields']}
+        assert {3, 8, 11, 12} <= types
+        assert any(_ports(r) == ['68'] and r['toPorts'][0]['ports'][0]['protocol'] == 'UDP'
+                   for r in ingress)
+
+    def test_tf9_chart_bounded_to_the_minor(self, helmrelease):
+        import re
+        version = helmrelease['spec']['chart']['spec']['version']
+        floor, ceiling = re.match(r">=(\d+\.\d+)\.\d+ <(\d+\.\d+)\.0$", version).groups()
+        major, minor = map(int, floor.split('.'))
+        assert ceiling == f'{major}.{minor + 1}', version
+
+    def test_tf10_no_host_policy_outside_the_baseline(self):
+        gitops = REPO_ROOT / 'gitops'
+        for path in gitops.rglob('*.yaml'):
+            if BASELINE in path.parents:
+                continue
+            for doc in yaml.safe_load_all(path.read_text()):
+                if isinstance(doc, dict) and doc.get('kind') == 'CiliumClusterwideNetworkPolicy':
+                    assert 'nodeSelector' not in doc.get('spec', {}), path
+
+    def test_host_to_pods_is_allowed_for_the_kubelet(self):
+        (doc,) = [d for d in _all_policies() if d['metadata']['name'] == 'allow-host-to-pods']
+        assert doc['spec']['endpointSelector'] == {}
+        assert doc['spec']['ingress'] == [{'fromEntities': ['host']}]

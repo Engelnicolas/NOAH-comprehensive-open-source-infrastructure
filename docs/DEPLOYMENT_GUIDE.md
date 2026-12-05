@@ -217,6 +217,11 @@ forward restricted to its address.
 
 ### Host firewall
 
+Two layers filter what reaches the node. The **Cilium host firewall** runs on every
+target, in GitOps, once Flux has converged (currently in audit mode, see the
+[operations guide](OPERATIONS_GUIDE.md#cilium-host-policies)). The **nftables role**
+below closes the node during the bootstrap window, before Cilium exists.
+
 On AWS the security group closes everything but 22, 6443, 80 and 443. Elsewhere nothing
 does: the API server, the kubelet and etcd would listen on the Internet from the end of
 the bootstrap. `cluster bootstrap` therefore runs the `host-firewall` role **before K3s**
@@ -291,20 +296,24 @@ Flux reads the pushed repository, so the commit must be on the branch it tracks.
 ### Step 5: bootstrap the cluster
 
 ```bash
-GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap
+GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap --operator-cidr <your-ip>/32
 ```
 
 Installs K3s (embedded etcd), a first Cilium pass, the kubeconfig, FluxCD pointed at
 `clusters/production/`, then applies the application secrets out of band. Defaults:
 
+- **`--operator-cidr`** (required, every target): the only source allowed to reach SSH
+  and the Kubernetes API. It is seeded into `cluster-vars` for the Cilium host policy,
+  and used by the nftables host firewall outside AWS. `0.0.0.0/0` is refused.
 - **`--node`**: the IP recorded at step 4. When NOAH runs *on* the node itself, pass
   `--node 127.0.0.1`: in topology B (AWS) a host cannot reach its own public address.
+  On AWS, bootstrap stops if the recorded IP is not the one in
+  `Infra/aws/infra-inventory.json`: re-run step 4, or DNS would point at a released
+  address.
 - **Host contract**: `cluster preflight` runs first and stops the bootstrap on a blocking
   failure. `--skip-preflight` bypasses it, e.g. to re-bootstrap over an existing K3s.
-- **Host firewall**: on by default outside AWS, with **`--operator-cidr <your-ip>/32`**
-  required; off on AWS. See [Host firewall](#host-firewall). On AWS, bootstrap
-  stops if the recorded IP is not the one in `Infra/aws/infra-inventory.json`: re-run
-  step 4, or DNS would point at a released address.
+- **nftables host firewall**: on by default outside AWS, off on AWS (the security group
+  filters). See [Host firewall](#host-firewall).
 - **`--domain`**: the recorded domain. **`--flux-repo`**: this repository's `origin`
   remote, which is what Flux must track. **`--flux-branch`**: `main`.
 - **`$GITHUB_TOKEN` / `$GIT_TOKEN`** (or `--git-token`) registers the read-only deploy
@@ -335,7 +344,7 @@ Flux reconciles in four ordered stages, about 15 to 45 minutes in all:
 | 2 | `cert-manager-issuers` | Let's Encrypt production and staging issuers |
 | 3 | `apps` | Authentik, Headlamp, Cilium GUI forward-auth, their OIDC clients |
 | 4 | `apps-extra` | Nextcloud, plus Stalwart when opted in |
-| 5 | `network-policies` | Network baseline: default-deny and explicit allows, in audit mode (see the [operations guide](OPERATIONS_GUIDE.md#network-baseline)) |
+| 5 | `network-policies` | Network baseline: default-deny and explicit allows, and the Cilium host policies (traffic to the node itself), all in audit mode (see the [operations guide](OPERATIONS_GUIDE.md#network-baseline)) |
 
 Watch it with `watch kubectl get kustomization,helmrelease -A` or
 `python3 noah.py flux logs -f`.

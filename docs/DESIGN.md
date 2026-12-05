@@ -121,6 +121,54 @@ AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
 
 ---
 
+## Cilium host firewall (F)
+
+Host policies filter traffic **to the node itself**, in GitOps like the baseline.
+Implemented in **audit** mode; enforce is a later, separate commit. Specification:
+`../Specs/cilium-host-firewall.md`.
+
+| ID | Decision | Why |
+|---|---|---|
+| **F1** | `hostFirewall.enabled: true` on every target, AWS included | One path to test (H6); the security group stays the perimeter |
+| **F2** | `devices` unset: auto-detected, then checked by `cluster verify` (`Host firewall: Enabled [<if>]`) | The interface name differs per target |
+| **F3** | Host policies are CCNPs with `nodeSelector`, in `gitops/network-policies/` | Applied last, after Flux converges |
+| **F4** | Ingress only; host egress stays open | Restricting egress is a `toFQDNs` project (N4) |
+| **F5** | No L7 rule on the host, not even DNS | DNS rules route all host DNS through the proxy and can break nodes on agent restarts |
+| **F6** | The operator prefix reaches the cluster as `OPERATOR_CIDR` in `cluster-vars`; `cluster bootstrap --operator-cidr` is required on every target | SSH and API open to the operator only, no personal address in Git |
+| **F7** | Audit first, through the committed global `policyAuditMode` (pending QH1) | Per-endpoint audit does not survive an agent restart |
+| **F8** | Host enforce is a separate commit, after baseline phase 3 | One failure at a time |
+| **F9** | The nftables role `host-firewall` stays | Guards the bootstrap window and a node whose agent is gone |
+| **F10** | The mail host policy lives in `gitops/network-policies/stalwart/`, toggled with Stalwart by `setup gitops` in **both** kustomizations | A host policy landing alone, in an earlier stage, closes everything it does not open |
+| **F11** | Extended IP protocols not enabled; audit looks for drops of unknown protocols | NOAH uses none; a physical LAN may carry some |
+| **F12** | Cilium chart bounded to the minor (`<1.21.0`) while the host firewall is on | Host behaviour is known for 1.20 only; a minor bump re-runs the trials |
+| **F13** | `cluster verify` and `cluster status` report host-firewall state and drops towards the node over the last hour | No monitoring stack; drops warn, never fail |
+
+**As implemented** (deviations from the specification): activated in audit **before**
+QH9 and QH1 were checked; rule 7 (80/443) and the mail host policy written although QH2
+is open (inert if `hostPort` bypasses host policies, needed if it does not); M1 uses
+mailing lists rather than aliases.
+
+**Coexistence rule** (with the nftables table `inet noah_host`): a flow passes only if
+both layers accept it, so everything the Cilium host policy opens must also be opened by
+nftables (test TF5). **Host to pods**: with the host firewall on, Cilium no longer allows
+local traffic implicitly; `allow-host-to-pods.yaml` keeps kubelet probes working (QH13).
+
+---
+
+## Mail authentication (M)
+
+| ID | Decision | Why |
+|---|---|---|
+| **M1** | `postmaster@` and `abuse@` are Stalwart **mailing lists** delivering to `akadmin@` | RFC 5321 requires postmaster; DMARC sends its reports there. An alias on an account signed in through OIDC is undocumented (QM1); a list takes local recipients by address |
+| **M2** | DMARC `p=none` until AM1-AM3 pass, then `p=quarantine` in a separate commit | `quarantine` before any receiver has checked a signature bets deliverability on an unobserved setup |
+| **M3** | Every plan change bumps `noah/apply-plan-revision` and restates all fields of the changed object | Flux re-runs the Job only on a spec change; a partial upsert can reset fields |
+
+SPF `v=spf1 mx -all` and DKIM selector `stalwart` (RSA 2048, `relaxed/relaxed`) were
+checked offline on 5 December 2026: the published public key matches the signing key.
+No mail has yet been checked by an external receiver.
+
+---
+
 ## Platform decisions cited in code (D)
 
 From `../Specs/carte-etat-noah.md`, which remains the reference.
@@ -183,8 +231,16 @@ deployment of the network baseline.
 ## Open items
 
 - **Baseline**: phase 3 (enforce, `policyAuditMode: false`) after a 24-48 h audit, then
-  phase 5 (`toFQDNs`). Cilium `hostFirewall` is a later, dedicated lot; `host-firewall`
-  then shrinks to the bootstrap window.
+  phase 5 (`toFQDNs`).
+- **Cilium host firewall**, enabled in audit and **not yet observed on a cluster**. Check
+  first, in this order: **QH9** (does `default-deny-all`, empty selector, select the host
+  endpoint? if so the node closes at activation), **QH1** (does the global audit mode
+  cover the host endpoint? if not, host policies enforce at once), **QH3** (is Garage NAT
+  traffic through the compute node evaluated?), **QH13** (is host-to-pod traffic still
+  allowed implicitly?), then QH2, QH4-QH8, QH10-QH12 (`../Specs/cilium-host-firewall.md`
+  §9). Keep the provider console open during the first activation.
+- **Mail**: QM1 (aliases on OIDC accounts), QM2 (spam filter on role addresses), then
+  acceptance AM1-AM5 once outbound port 25 and the PTR are in place.
 - **Host firewall hypotheses**: **Q3** pods reach the host via `cilium_host`,
   `cilium_net` or `lxc*`, and `hostPort` bypasses the nftables input chain; **Q8** the
   `systemd-run` rollback timer survives the SSH session. Check both on the next cluster

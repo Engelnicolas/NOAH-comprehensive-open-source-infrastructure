@@ -16,7 +16,10 @@ spec:
   chart:
     spec:
       chart: cilium
-      version: '>=1.20.4 <2.0.0'
+      # Bounded to the MINOR while hostFirewall is on (DESIGN.md F12): the host
+      # firewall's behaviour is known for 1.20 only. A minor bump re-runs the
+      # host-firewall trials (QH1, QH2, QH3, QH8) and the outside port scan.
+      version: '>=1.20.4 <1.21.0'
       sourceRef:
         kind: HelmRepository
         name: cilium
@@ -58,6 +61,15 @@ spec:
     # Never flip it with `cilium config`: this HelmRelease owns cilium-config
     # and would silently restore the committed value within its interval.
     policyAuditMode: true
+    # Host firewall (DESIGN.md F1-F13): host policies (CCNP with nodeSelector)
+    # filter traffic TO the node itself. Policies live in gitops/network-policies/
+    # (host.yaml, and stalwart/ when mail is enabled) — never anywhere else, or a
+    # host policy landing alone would close everything it does not open.
+    # `devices` is deliberately unset: auto-detected per target (F2), checked by
+    # `cluster verify`. The nftables role host-firewall stays as the bootstrap
+    # guard (F9).
+    hostFirewall:
+      enabled: true
     # bpf.masquerade is deliberately NOT set (chart default: false). With
     # kubeProxyReplacement already true, enabling it would turn on eBPF host
     # routing, which bypasses netfilter and silently cuts the Garage nodes'

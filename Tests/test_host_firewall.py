@@ -227,9 +227,17 @@ class TestBootstrapFirewallDefaults:
         return result, boot
 
     def test_off_by_default_on_aws(self):
-        result, boot = self._invoke([], inventory_ip="15.236.162.82")
+        result, boot = self._invoke(["--operator-cidr", OPERATOR], inventory_ip="15.236.162.82")
         assert result.exit_code == 0, result.output
         assert boot.call_args.kwargs["host_firewall"] is False
+        assert boot.call_args.kwargs["operator_cidr"] == OPERATOR
+
+    def test_operator_cidr_required_on_aws_too(self):
+        """F6: the Cilium host policy needs it on every target."""
+        result, boot = self._invoke([], inventory_ip="15.236.162.82")
+        assert result.exit_code != 0
+        assert "--operator-cidr" in result.output
+        boot.assert_not_called()
 
     def test_on_by_default_elsewhere_and_needs_operator_cidr(self):
         result, boot = self._invoke([], inventory_ip=None)
@@ -245,7 +253,8 @@ class TestBootstrapFirewallDefaults:
         assert boot.call_args.kwargs["preflight"] is True
 
     def test_explicit_opt_out(self):
-        result, boot = self._invoke(["--no-host-firewall", "--skip-preflight"], inventory_ip=None)
+        result, boot = self._invoke(["--no-host-firewall", "--skip-preflight",
+                                     "--operator-cidr", OPERATOR], inventory_ip=None)
         assert result.exit_code == 0, result.output
         assert boot.call_args.kwargs["host_firewall"] is False
         assert boot.call_args.kwargs["preflight"] is False

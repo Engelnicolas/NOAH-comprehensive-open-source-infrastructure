@@ -9,8 +9,8 @@
 # store — so the published record always matches the private key Stalwart
 # signs with, and nothing key-derived is committed to Git.
 #
-# Reminder (spec §4.4): inbound/outbound TCP 25 and the PTR record for the EIP
-# are AWS-level prerequisites that no manifest can provide.
+# Reminder: inbound/outbound TCP 25 and the PTR record of the node's public
+# address are prerequisites at the host's provider that no manifest provides.
 apiVersion: externaldns.k8s.io/v1alpha1
 kind: DNSEndpoint
 metadata:
@@ -34,7 +34,7 @@ spec:
       recordTTL: 300
       targets:
         - "v=spf1 mx -all"
-    # Selector must match [signature."rsa-${DOMAIN}"].selector in configmap.yaml.
+    # Selector must match the DkimSignature `selector` in apply-plan-configmap.yaml.
     - dnsName: "stalwart._domainkey.${DOMAIN}"
       recordType: TXT
       recordTTL: 300
@@ -44,4 +44,8 @@ spec:
       recordType: TXT
       recordTTL: 300
       targets:
-        - "v=DMARC1; p=quarantine; rua=mailto:postmaster@${DOMAIN}"
+        # p=none until mail to Gmail and Outlook shows spf=pass, dkim=pass,
+        # dmarc=pass and aggregate reports arrive (DESIGN.md M2); then a
+        # separate commit sets p=quarantine. rua goes to the postmaster list
+        # declared in apply-plan-configmap.yaml (M1).
+        - "v=DMARC1; p=none; rua=mailto:postmaster@${DOMAIN}"

@@ -256,22 +256,34 @@ class TestRenderAppSecretManifests:
 # ---------------------------------------------------------------------------
 
 class TestStalwartToggle:
-    """_set_stalwart_enabled rewrites apps-extra/kustomization.yaml to match the
-    requested state, so the flag is not sticky across runs."""
+    """_set_stalwart_enabled rewrites apps-extra/ AND network-policies/
+    kustomization.yaml to match the requested state, so the flag is not sticky
+    across runs and the mail host policy always follows Stalwart (F10)."""
 
-    def _gitops_dir(self, tmp_path, resources):
-        extra = tmp_path / "apps-extra"
-        extra.mkdir(parents=True)
-        body = "".join(f"  - {r}\n" for r in resources)
-        (extra / "kustomization.yaml").write_text(
-            f"---\nkind: Kustomization\nresources:\n{body}"
-        )
+    def _gitops_dir(self, tmp_path, resources, policies=("host.yaml",)):
+        for name, entries in (("apps-extra", resources), ("network-policies", policies)):
+            d = tmp_path / name
+            d.mkdir(parents=True)
+            body = "".join(f"  - {r}\n" for r in entries)
+            (d / "kustomization.yaml").write_text(
+                f"---\nkind: Kustomization\nresources:\n{body}"
+            )
         return tmp_path
 
-    def _resources(self, gitops_dir):
+    def _resources(self, gitops_dir, name="apps-extra"):
         return yaml.safe_load(
-            (gitops_dir / "apps-extra" / "kustomization.yaml").read_text()
+            (gitops_dir / name / "kustomization.yaml").read_text()
         )["resources"]
+
+    def test_both_kustomizations_are_toggled_together(self, tmp_path):
+        """TF7: the mail host policy is listed exactly when Stalwart is."""
+        from Scripts.gitops import gitops_init
+        d = self._gitops_dir(tmp_path, ["nextcloud"])
+        gitops_init._set_stalwart_enabled(d, True, _noop_print_status)
+        assert "stalwart" in self._resources(d, "network-policies")
+        gitops_init._set_stalwart_enabled(d, False, _noop_print_status)
+        assert self._resources(d, "network-policies") == ["host.yaml"]
+        assert self._resources(d) == ["nextcloud"]
 
     def test_disabling_removes_a_previously_added_entry(self, tmp_path):
         from Scripts.gitops import gitops_init
@@ -318,6 +330,12 @@ class TestSetupGitopsInPlace:
         extra_dir.mkdir(parents=True)
         (extra_dir / "kustomization.yaml").write_text(
             "---\nkind: Kustomization\nresources:\n  - nextcloud\n"
+        )
+        # ... and here, for the mail host policy (F10).
+        policies_dir = project_root / "gitops" / "network-policies"
+        policies_dir.mkdir(parents=True)
+        (policies_dir / "kustomization.yaml").write_text(
+            "---\nkind: Kustomization\nresources:\n  - host.yaml\n"
         )
 
         store = MagicMock()
@@ -492,6 +510,7 @@ class TestBootstrapNodeIp:
             result = CliRunner().invoke(noah.cli, [
                 "cluster", "bootstrap", "--domain", DOMAIN,
                 "--flux-repo", "https://github.com/example/noah.git", "--no-wait",
+                "--operator-cidr", "203.0.113.7/32",
             ])
         return result, boot
 
@@ -593,3 +612,41 @@ class TestAppsExtraWiring:
             REPO_ROOT / 'clusters/production/apps-extra.yaml'
         )['spec']['postBuild']['substituteFrom']
         assert 'stalwart-dns-vars' in [s['name'] for s in substitute_from]
+
+
+# ---------------------------------------------------------------------------
+# Mail authentication records (docs/DESIGN.md M1-M3), tests TM1-TM3
+# ---------------------------------------------------------------------------
+
+class TestMailRecords:
+    def _records(self):
+        doc = _load_yaml(REPO_ROOT / 'gitops/apps-extra/stalwart/dns-records.yaml')
+        return {(e['dnsName'], e['recordType']): e['targets'] for e in doc['spec']['endpoints']}
+
+    def _plan(self):
+        return (REPO_ROOT / 'gitops/apps-extra/stalwart/apply-plan-configmap.yaml').read_text()
+
+    def test_tm1_dmarc_reports_go_to_a_declared_address(self):
+        import re
+        (dmarc,) = self._records()[('_dmarc.${DOMAIN}', 'TXT')]
+        local = re.search(r'rua=mailto:([^@;]+)@\$\{DOMAIN\}', dmarc).group(1)
+        assert re.search(rf'"name": "{local}", "domainId": "#dom0"', self._plan()), \
+            f'{local}@ is not declared in the Stalwart plan: DMARC reports would bounce'
+
+    def test_tm1_postmaster_exists(self):
+        assert '"name": "postmaster"' in self._plan()
+
+    def test_tm2_dkim_selector_matches_the_signing_key(self):
+        import re
+        names = [name for name, kind in self._records() if name.endswith('._domainkey.${DOMAIN}')]
+        (name,) = names
+        selector = name.split('._domainkey')[0]
+        assert re.search(rf'"selector": "{selector}"', self._plan())
+
+    def test_tm3_spf_authorises_the_mx_and_nothing_else(self):
+        (spf,) = self._records()[('${DOMAIN}', 'TXT')]
+        assert spf.startswith('v=spf1') and ' mx' in spf and spf.endswith('-all')
+
+    def test_m2_dmarc_policy_is_none_until_validated(self):
+        (dmarc,) = self._records()[('_dmarc.${DOMAIN}', 'TXT')]
+        assert 'p=none' in dmarc
