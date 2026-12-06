@@ -20,6 +20,11 @@ metadata:
     # nginx runtime vars, and appends ?rd=<original-url> itself (buildAuthSignURL).
     nginx.ingress.kubernetes.io/auth-signin: "https://cilium.${DOMAIN}/outpost.goauthentik.io/start"
     nginx.ingress.kubernetes.io/auth-response-headers: "X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
+    # Never cache the HTML page. A browser that showed a cached Hubble UI after
+    # the session ended looped on its API calls, each redirected to the
+    # outpost, and never reached the sign-in page. JS and CSS stay cacheable.
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers -t 'text/html' "Cache-Control: no-store";
 spec:
   ingressClassName: nginx
   rules:

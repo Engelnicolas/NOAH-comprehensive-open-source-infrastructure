@@ -131,9 +131,10 @@ EOF
 When no credentials were filed with `garage admin set-cloud`, the AWS provider
 falls back to the standard credential chain (`AWS_PROFILE`, `aws login`, …).
 
-**Mail (opt-in).** `mail_enabled` opens 25/465/587/143/993 on the compute node
-and `mail_ptr_domain` sets the reverse DNS of the Elastic IP, for Stalwart —
-see the Deployment Guide, *Mail prerequisites*. Both default to off.
+**Mail.** `mail_enabled` opens 25/465/587/143/993 on the compute node for
+Stalwart, deployed by default (on; set it false with `--without-stalwart`), and
+`mail_ptr_domain` sets the reverse DNS of the Elastic IP (empty by default) —
+see the Deployment Guide, *Mail prerequisites*.
 
 **Resource descriptions must stay in the EC2 character set**
 (`a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*`). An em dash or a `§` in a security group

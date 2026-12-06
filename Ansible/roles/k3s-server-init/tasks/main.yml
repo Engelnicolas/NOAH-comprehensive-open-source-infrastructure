@@ -51,8 +51,9 @@
   when: domain is defined and (domain | length) > 0
 
 # The apiserver runs in the k3s host process and resolves the issuer host via the
-# node's /etc/hosts + resolver. On single-node EC2 the public auth.<domain> record
-# points at the EIP, which the instance cannot reach (AWS 1:1 NAT has no hairpin),
+# node's /etc/hosts + resolver. The public auth.<domain> record points at the
+# public address, which the host cannot reach behind 1:1 NAT (AWS) or a router
+# (no hairpin; kept on every target, harmless where the host can reach it),
 # so pin auth.<domain> to this node's internal IP — nginx-ingress binds :443 there
 # (hostPort) and serves the valid Let's Encrypt cert, so TLS still verifies. The
 # apiserver's OIDC authenticator fetches discovery/JWKS lazily and retries, so it

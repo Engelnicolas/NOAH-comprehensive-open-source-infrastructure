@@ -1,0 +1,28 @@
+---
+# NOAH role: host-firewall — defaults (hebergement-ovh-baremetal.md §5).
+
+# Source allowed to reach SSH (22) and the Kubernetes API (6443). MANDATORY:
+# the role refuses an empty value and 0.0.0.0/0, for the same reason as the
+# validation of Infra/aws/variables.tf. Passed by `cluster bootstrap
+# --operator-cidr`.
+operator_cidr: ""
+
+# Open the mail ports (25, 465, 587, 143, 993). The noah CLI sets it when
+# Stalwart is listed in gitops/apps-extra/kustomization.yaml.
+host_firewall_mail: false
+
+# Addresses of every cluster node, accepted without restriction (multi-node
+# only: etcd, kubelet, VXLAN, Cilium health). Derived from the inventory and
+# the gathered facts, so both the SSH address and the private address count.
+host_firewall_cluster_nodes: >-
+  {{ (groups['k3s_nodes'] | map('extract', hostvars, 'ansible_host') | list)
+     + (groups['k3s_nodes'] | map('extract', hostvars, ['ansible_default_ipv4', 'address'])
+        | select('defined') | list) }}
+
+# Delay before the automatic rollback removes the new rules, unless a fresh
+# SSH connection proves they let the operator back in (§5.3).
+host_firewall_rollback_seconds: 120
+
+# Refuse to install over an active ufw or firewalld unless forced: two
+# filters that contradict each other are hard to diagnose (§12).
+host_firewall_force: false

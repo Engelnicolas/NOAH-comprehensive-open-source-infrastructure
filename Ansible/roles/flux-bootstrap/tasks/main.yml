@@ -51,14 +51,30 @@
   no_log: true
   changed_when: false
 
+- name: Require the operator prefix for the host firewall policy
+  # gitops/network-policies/host.yaml opens SSH and the API to ${OPERATOR_CIDR}
+  # (DESIGN.md F6). Missing from cluster-vars, Flux would substitute an empty
+  # string, the policy would be rejected and the whole baseline with it.
+  when: domain is defined and (domain | length) > 0
+  ansible.builtin.assert:
+    that:
+      - operator_cidr is defined
+      - operator_cidr | length > 0
+    fail_msg: >-
+      operator_cidr is required: `cluster bootstrap --operator-cidr <your-ip>/32`.
+      It is seeded into cluster-vars for the Cilium host policy.
+    quiet: true
+
 - name: Build cluster-vars --from-literal arguments
   # NODE_PUBLIC_IP is appended only when node_public_ip is set — passed as an
   # extra-var from the canonical store via `setup gitops --node-ip`. Otherwise
-  # cluster-vars holds only DOMAIN (non-AWS / no public IP declared).
+  # cluster-vars holds only DOMAIN and OPERATOR_CIDR (no public IP declared).
+  # OPERATOR_CIDR is always there: the host policy needs it (F6).
   when: domain is defined and (domain | length) > 0
   ansible.builtin.set_fact:
     cluster_vars_literals: >-
       --from-literal=DOMAIN={{ domain }}
+      --from-literal=OPERATOR_CIDR={{ operator_cidr }}
       {{ ('--from-literal=NODE_PUBLIC_IP=' ~ node_public_ip)
          if (node_public_ip is defined and (node_public_ip | length) > 0) else '' }}
 

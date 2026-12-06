@@ -229,11 +229,11 @@ resource "aws_iam_instance_profile" "compute" {
 # granted to them "for SSM convenience" would put stealable credentials back on
 # the storage tier, and IMDS would be the way to steal them.
 
-# --- Mail (opt-in, Stalwart) --------------------------------------------------
+# --- Mail (Stalwart, on by default) -------------------------------------------
 #
 # Stalwart binds these with hostPort on the compute node (see
 # gitops/apps-extra/stalwart/statefulset.yaml). Created only when
-# var.mail_enabled is true, so a default install exposes none of them.
+# var.mail_enabled is true (the default); false exposes none of them.
 
 locals {
   mail_ports = var.mail_enabled ? {

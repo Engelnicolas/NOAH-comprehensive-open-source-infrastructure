@@ -29,9 +29,10 @@ spec:
         name: nginx
         enabled: true
         default: false
-      # Single-node EC2 behind AWS 1:1 NAT: bind the node's :80/:443 directly so
-      # inbound traffic to the instance's public IP (EIP) is delivered to nginx.
-      # Avoids Cilium LB-IPAM/L2, which cannot announce a public IP on AWS.
+      # Bind the node's :80/:443 directly, so traffic to the public address is
+      # delivered to nginx whatever the topology: address on the interface (A),
+      # 1:1 NAT as on AWS (B), port forwarding behind a router (C). Avoids Cilium
+      # LB-IPAM/L2, which cannot announce a public IP behind NAT.
       hostPort:
         enabled: true
       # hostPort binds :80/:443 on the node, so two controller pods cannot coexist
@@ -49,7 +50,7 @@ spec:
       # With a ClusterIP service there is no LoadBalancer IP for nginx to write
       # into each Ingress' status — external-dns would otherwise publish the
       # cluster-internal service IP. Disable publishService and pin the node's
-      # public IP (EC2 EIP) so external-dns creates records pointing at the EIP.
+      # public IP so external-dns creates records pointing at it.
       # ${NODE_PUBLIC_IP} is substituted at apply time by Flux postBuild from the
       # cluster-vars ConfigMap (seeded each bootstrap from the operator-provided
       # node IP via `setup gitops --node-ip`), so no literal IP is committed here.

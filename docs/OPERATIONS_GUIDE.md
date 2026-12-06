@@ -13,12 +13,13 @@ installation see the [Deployment Guide](DEPLOYMENT_GUIDE.md).
 4. [Garage object storage](#garage-object-storage)
 5. [Mail (Stalwart)](#mail-stalwart)
 6. [Network baseline](#network-baseline)
-7. [Common operations](#common-operations)
-8. [SSO](#sso)
-9. [Scaling to HA](#scaling-to-ha)
-10. [DNS day-2](#dns-day-2)
-11. [Disaster recovery](#disaster-recovery)
-12. [Command reference](#command-reference)
+7. [Host firewall](#host-firewall)
+8. [Common operations](#common-operations)
+9. [SSO](#sso)
+10. [Scaling to HA](#scaling-to-ha)
+11. [DNS day-2](#dns-day-2)
+12. [Disaster recovery](#disaster-recovery)
+13. [Command reference](#command-reference)
 
 ---
 
@@ -57,7 +58,7 @@ gitops/
 │   └── cilium-auth/            # Cilium GUI (Hubble UI) ingress + Authentik forward-auth
 ├── apps-extra/
 │   ├── nextcloud/              # file sync & share (OIDC via Authentik)
-│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — opt-in, see below
+│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — on by default, see below
 └── network-policies/           # default-deny + allows, applied last (see Network baseline)
 ```
 
@@ -73,12 +74,11 @@ external-dns → cert-manager → cilium → nginx-ingress
                                     → network-policies (always last)
 ```
 
-Stalwart is the one component absent from a default install: it is listed in
-`gitops/apps-extra/kustomization.yaml` only when `setup gitops` is run with
-`--with-stalwart`. Because `apps-extra` reconciles with `prune: true`, dropping
-the flag on a later run deletes the `stalwart` namespace and everything in it.
-Its manifests and its entries in the canonical secrets store are untouched
-either way.
+Stalwart is the one component a default install can leave out: it is listed in
+`gitops/apps-extra/kustomization.yaml` unless `setup gitops` is run with
+`--without-stalwart`. Because `apps-extra` reconciles with `prune: true`, that
+flag deletes the `stalwart` namespace and everything in it. Its manifests and
+its entries in the canonical secrets store are untouched either way.
 
 ---
 
@@ -299,7 +299,7 @@ Also required before production, and not delivered by moving to three nodes:
 
 ## Mail (Stalwart)
 
-Stalwart is opt-in (`setup gitops --with-stalwart`); first-time prerequisites (ports,
+Stalwart is on by default (`setup gitops --without-stalwart` leaves it out); first-time prerequisites (ports,
 PTR, outbound 25, the one restart) are in the
 [Deployment Guide](DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).
 
@@ -307,6 +307,23 @@ PTR, outbound 25, the one restart) are in the
 `<name>@<domain>`. The mailbox appears in Stalwart the first time they sign in (web
 interface, IMAP or JMAP); mail sent to them before that bounces. They
 sign in at `https://mail.<domain>/account/` with that address.
+
+**Role addresses.** `postmaster@<domain>` and `abuse@<domain>` are mailing lists
+delivering to `akadmin@<domain>`, declared in the apply plan. DMARC sends its aggregate
+reports to `postmaster@`.
+
+**DMARC policy.** The record is published with `p=none`: receivers report but do not
+filter. Once a message to Gmail and to Outlook shows `spf=pass`, `dkim=pass` and
+`dmarc=pass` in `Authentication-Results`, and aggregate reports arrive without alignment
+failures, set `p=quarantine` in `gitops/apps-extra/stalwart/dns-records.yaml` in a
+separate commit (`docs/DESIGN.md` M2).
+
+**MTA-STS and TLS reports.** Stalwart generates the MTA-STS policy (`mode: testing`)
+and serves it at `https://mta-sts.<domain>/.well-known/mta-sts.txt`; the `_mta-sts`
+record announces it, and `_smtp._tls` sends TLS failure reports to `postmaster@`.
+When the policy changes (mode, MX), change the `id` of the `_mta-sts` record in
+`dns-records.yaml` in the same commit, or senders keep the cached policy for `max_age`.
+Move to `enforce` only after the reports show no TLS failure (`docs/DESIGN.md` M5).
 
 **Changing the configuration.** Stalwart's settings live in its datastore and
 are applied by the `stalwart-config` Job from the plan in
@@ -382,8 +399,10 @@ per legitimate flow (Cilium policies). It is reconciled by its own Flux Kustomiz
 land. Stalwart's policies ship with `gitops/apps-extra/stalwart/` instead, so they exist
 only when Stalwart does.
 
-The same policies give Hubble its layer-7 view: HTTP and DNS flows appear in the Cilium
-GUI (`https://cilium.<domain>`) because the allows route them through Cilium's proxies.
+The same policies give Hubble its layer-7 view of DNS: DNS flows appear in the Cilium GUI
+(`https://cilium.<domain>`) because the allows route them through Cilium's DNS proxy.
+HTTP flows are seen at L4 only: no HTTP rule remains while the host firewall is on
+(`docs/DESIGN.md` deviation 9).
 
 ### Audit first, enforce later
 
@@ -436,6 +455,111 @@ flux delete kustomization network-policies               # prune every policy
   is its only protection. Do not widen it.
 
 `pytest Tests/test_network_policies.py` checks these invariants without a cluster.
+
+---
+
+## Host firewall
+
+Outside AWS, `cluster bootstrap` installs the `host-firewall` role
+(`Ansible/roles/host-firewall/`): table `inet noah_host`, input dropped by default, 22 and
+6443 from the operator prefix only. What it is and why: [Deployment Guide → Host
+firewall](DEPLOYMENT_GUIDE.md#host-firewall).
+
+| On the node | What it is |
+|---|---|
+| `/etc/nftables.d/noah-host.nft` | the confirmed rules, loaded at boot |
+| `noah-host-firewall.service` | the oneshot unit that loads them (deliberately not `nftables.service`, whose `flush ruleset` would wipe the K3s and Cilium rules) |
+| `noah-host-firewall-rollback.timer` | exists only during a change, between loading new rules and confirming them |
+
+### Inspect
+
+```bash
+sudo nft list table inet noah_host
+systemctl status noah-host-firewall
+systemctl list-timers 'noah-host-firewall-rollback*'   # must be empty outside a change
+```
+
+### Change the operator prefix
+
+Your address changed and SSH no longer answers? Use the provider's console, or a machine
+inside the old prefix. Then, from a session that works, change the rule **with a rollback
+armed first**:
+
+```bash
+sudo cp /etc/nftables.d/noah-host.nft /root/noah-host.nft.bak
+sudo systemd-run --unit=noah-host-firewall-rollback --on-active=120 \
+    /bin/sh -c 'cp /root/noah-host.nft.bak /etc/nftables.d/noah-host.nft; nft -f /etc/nftables.d/noah-host.nft'
+sudo sed -i 's#ip saddr <old>/32 tcp dport#ip saddr <new>/32 tcp dport#' /etc/nftables.d/noah-host.nft
+sudo nft -f /etc/nftables.d/noah-host.nft
+# from the NEW address, open a NEW SSH session; if it gets in:
+sudo systemctl stop noah-host-firewall-rollback.timer
+```
+
+An existing session proves nothing: established connections are always accepted.
+
+### Two hypotheses to watch
+
+The role rests on two facts not yet observed on a live cluster
+(`docs/DESIGN.md`, open items Q3, Q8):
+
+- **Pods reach the host through `cilium_host`, `cilium_net` or `lxc*`.** If a pod cannot
+  reach the API server (`kubectl logs` showing timeouts to `10.43.0.1:443`) while the
+  table is loaded, that assumption is wrong. To see the interface the dropped packets
+  arrive on: `sudo nft insert rule inet noah_host input meta nftrace set 1`, then
+  `sudo nft monitor trace` (reload the file afterwards to remove the trace rule).
+- **The rollback timer survives the loss of the SSH session**, being owned by PID 1. Check
+  it once by applying a wrong prefix on purpose: access must come back within three
+  minutes.
+
+### Cilium host policies
+
+On every target, Cilium also filters what reaches the node (`hostFirewall`, decisions F1
+to F13 in `docs/DESIGN.md`), **in audit mode** like the rest of the baseline: verdicts
+are logged, nothing is dropped yet.
+
+| File | What it opens to the node |
+|---|---|
+| `gitops/network-policies/host.yaml` (`host-ingress`) | 22 and 6443 from `${OPERATOR_CIDR}`; API, kubelet, health and Hubble from the cluster; ICMP; DHCP replies; 80/443; the other nodes |
+| `gitops/network-policies/stalwart/host-policy.yaml` (`host-ingress-mail`) | the mail ports, listed only while Stalwart is enabled |
+| `gitops/network-policies/allow-host-to-pods.yaml` | the node to every pod (kubelet probes) |
+
+`OPERATOR_CIDR` is in the `cluster-vars` ConfigMap, seeded by `cluster bootstrap
+--operator-cidr`. To change it: `kubectl -n flux-system edit configmap cluster-vars`,
+then `flux reconcile kustomization network-policies`; mirror the change in the nftables
+table (see above), which must stay at least as open.
+
+**State and drops.** `cluster status` and `cluster verify` show, per node, `Host
+firewall: Enabled [<interface>]` and the flows dropped towards the node over the last
+hour. By hand, inside an agent:
+
+```bash
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status | grep 'Host firewall'
+HOST_EP=$(kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+  cilium-dbg endpoint get -l reserved:host -o 'jsonpath={$[0].id}')
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
+  cilium-dbg monitor -t policy-verdict --related-to "$HOST_EP"
+```
+
+**First activation.** Observed once in audit on AWS (6 December 2026, `docs/DESIGN.md`
+open items); still keep the provider console open on a new target and check, in this order: the host endpoint shows
+`Disabled (Audit)` (QH1); SSH and the API still answer from a new session (QH9: the
+cluster-wide `default-deny-all` must not select the host); the Garage nodes still reach
+the Internet through the compute node (QH3); pods stay `Ready` (QH13, kubelet probes).
+
+**Emergency: the node is unreachable.** From the provider console, on the node:
+
+```bash
+sudo crictl exec -it $(sudo crictl ps --name cilium-agent -q) \
+  sh -c 'cilium-dbg endpoint config $(cilium-dbg endpoint get -l reserved:host -o "jsonpath={\$[0].id}") PolicyAuditMode=Enabled'
+```
+
+Then `flux suspend kustomization network-policies` and delete the faulty policy. This
+is temporary: an agent restart enforces the policies again.
+
+**Turning it off.** Two commits, in this order: remove the host policies and let Flux
+prune them (the node is open again, no agent restart); then set `hostFirewall.enabled:
+false`, which restarts the Cilium agents. In the other order the restart itself is the
+outage.
 
 ---
 
@@ -504,7 +628,7 @@ it is idempotent and there is no manual Authentik step. The bootstrap admin is
 | Service | Mechanism | Authentik provider | Notes |
 |---|---|---|---|
 | Headlamp | OIDC, confidential | `headlamp-oidc` | callback `/oidc-callback`; no cluster-admin binding by default, so a "Forbidden" view before sign-in is expected |
-| Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled |
+| Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled; its HTML is served `Cache-Control: no-store`, so an expired session always comes back to the sign-in page |
 | Nextcloud | OIDC, confidential (`user_oidc`) | `nextcloud-oidc` | local `admin` stays as break-glass |
 | Stalwart | OIDC, **public** (PKCE) | `stalwart-oidc` | web interface callbacks `/admin/oauth/callback` and `/account/oauth/callback`; tokens also accepted over IMAP/SMTP (OAUTHBEARER) and JMAP |
 

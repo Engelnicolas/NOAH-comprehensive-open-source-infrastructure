@@ -664,7 +664,10 @@ class TestInfraInventory:
         for host in hosts.values():
             assert host["ansible_host"].startswith("10.0.2.")
             args = host["ansible_ssh_common_args"]
-            assert "ProxyJump=ubuntu@203.0.113.5" in args
+            assert "-W %h:%p ubuntu@203.0.113.5" in args
+            # The hop accepts a new bastion host key on its own: -o options
+            # given beside ProxyJump never reached it.
+            assert 'ProxyCommand="ssh -o StrictHostKeyChecking=accept-new' in args
             # The jump host is NAMED, never keyed: `ssh -J` needs nothing on it
             # but a running sshd (G20).
             assert "-i " not in args

@@ -1,0 +1,30 @@
+---
+# Mail ports on the node, only while Stalwart is enabled (DESIGN.md F10).
+# Listed by gitops/network-policies/kustomization.yaml unless
+# `setup gitops --without-stalwart` removes the entry, in the same change as
+# apps-extra. It lives HERE, in the network-policies stage, and not with
+# Stalwart's pod policies in apps-extra: apps-extra lands first, and a host
+# policy alone would leave the node with nothing but the mail ports open.
+# Same QH2 caveat as rule 7 of host.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: host-ingress-mail
+spec:
+  description: "NOAH host firewall - mail ports, Stalwart enabled"
+  nodeSelector: {}
+  ingress:
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "25"
+              protocol: TCP
+            - port: "465"
+              protocol: TCP
+            - port: "587"
+              protocol: TCP
+            - port: "143"
+              protocol: TCP
+            - port: "993"
+              protocol: TCP

@@ -353,9 +353,14 @@ def _proxy_jump_args(bastion: str, bastion_user: str) -> str:
     then to drop the administration key on the jump machine — the exact
     opposite of what §3.1 requires. `ssh -J` needs nothing on the hop but a
     running sshd: it CARRIES the connection, it does not hold the key.
+
+    ProxyCommand, not ProxyJump: `-o` options do not reach the hop that
+    ProxyJump spawns, so a bastion whose host key is not yet known (every new
+    Elastic IP) failed with "Connection closed by UNKNOWN port 65535".
     """
     return (
-        f"-o ProxyJump={bastion_user}@{bastion} "
+        '-o ProxyCommand="ssh -o StrictHostKeyChecking=accept-new '
+        f'-W %h:%p {bastion_user}@{bastion}" '
         "-o StrictHostKeyChecking=accept-new"
     )
 

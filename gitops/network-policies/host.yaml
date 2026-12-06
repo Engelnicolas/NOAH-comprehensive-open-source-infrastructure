@@ -1,0 +1,104 @@
+---
+# Host firewall: what may reach the NODE itself (DESIGN.md F1-F13). Ingress
+# only (F4): host egress stays open. No L7 rule on the host (F5).
+#
+# Any rule here must also be accepted by the nftables table inet noah_host
+# (Ansible role host-firewall): a flow passes only if both layers accept it,
+# and a drop in nftables never shows in the Cilium audit (F9, test TF5).
+#
+# Never put a host policy outside gitops/network-policies/: one that lands
+# alone, before this one, closes everything it does not open (F10, TF10).
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: host-ingress
+spec:
+  description: "NOAH host firewall - what may reach the node itself"
+  # Every node (QH7: check on a live cluster that {} selects the host endpoint).
+  nodeSelector: {}
+  ingress:
+    # 1. SSH and the Kubernetes API, from the operator only. OPERATOR_CIDR comes
+    #    from cluster-vars (cluster bootstrap --operator-cidr), never from Git.
+    - fromCIDR:
+        - "${OPERATOR_CIDR}"
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+            - port: "6443"
+              protocol: TCP
+    # 2-4. Pods to the API server (kubernetes Service), metrics-server to the
+    #      kubelet, Cilium health and Hubble peers (QH5: confirm the identity
+    #      pod traffic to the embedded K3s API arrives with).
+    - fromEntities:
+        - cluster
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+            - port: "10250"
+              protocol: TCP
+            - port: "4240"
+              protocol: TCP
+            - port: "4244"
+              protocol: TCP
+    - fromEntities:
+        - health
+      toPorts:
+        - ports:
+            - port: "4240"
+              protocol: TCP
+    # 5. ICMP: echo, destination unreachable (PMTU discovery), time exceeded,
+    #    parameter problem. Without type 3 the node's TCP stalls on a smaller
+    #    path MTU, with no error (QH8).
+    - fromEntities:
+        - all
+      icmps:
+        - fields:
+            - type: 8
+              family: IPv4
+            - type: 3
+              family: IPv4
+            - type: 11
+              family: IPv4
+            - type: 12
+              family: IPv4
+    # 6. DHCP replies: a broadcast offer/ack is not a tracked reply. Without it
+    #    a node on DHCP (OVHcloud, behind a router) loses its lease (QH8).
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "68"
+              protocol: UDP
+    # 7. Web. Kept although QH2 is open: if hostPort traffic does NOT go through
+    #    host policies this rule has no effect; if it does, leaving it out would
+    #    cut the sites at enforce. Remove it once QH2 shows it is inert.
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
+    # 8. Other nodes (multi-node, written but NOT validated): API and K3s server
+    #    join, embedded etcd, kubelet, Cilium health, Hubble peers, VXLAN.
+    - fromEntities:
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+            - port: "2379"
+              protocol: TCP
+            - port: "2380"
+              protocol: TCP
+            - port: "10250"
+              protocol: TCP
+            - port: "4240"
+              protocol: TCP
+            - port: "4244"
+              protocol: TCP
+            - port: "8472"
+              protocol: UDP

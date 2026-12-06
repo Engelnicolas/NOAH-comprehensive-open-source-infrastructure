@@ -23,7 +23,7 @@ A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
   from this repository: Cilium, ingress-nginx, cert-manager, external-dns, CoreDNS,
-  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (opt-in).
+  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default).
 - **Object storage**: Garage on separate machines, out of the cluster's reach.
 
 Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
@@ -37,25 +37,32 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | Path | What lives there |
 |---|---|
 | `noah.py` | every CLI command; Garage and `garage infra` (the OpenTofu wrapper) are defined inline |
-| `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `verify_utils.py`, `flux_utils.py` |
-| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart opt-in, templates of every out-of-band Secret (`render_app_secret_manifests`) |
+| `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `preflight_utils.py` (host contract), `verify_utils.py`, `flux_utils.py` |
+| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart toggle, templates of every out-of-band Secret (`render_app_secret_manifests`) |
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
 | `Scripts/env_init/` | `setup initialize`, `setup doctor`, Cloudflare wizard |
-| `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap` |
+| `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |
 | `Infra/aws/` | OpenTofu: `main.tf` (network, keys, inventory file), `spot.tf`, `security.tf`, `variables.tf`, `outputs.tf`; `launch-templates/` is reference only |
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
-| `docs/` | Deployment Guide, Operations Guide, index, `images/` (SVG diagrams) |
+| `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
 | `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
 
-The project specifications live **outside** the repository, in `../Specs/`
-(`Garage.md`, `cilium_sso.md`, `carte-etat-noah.md`). Code comments cite them as
-`Specs/Garage.md §…`, `G…` (decisions), `T…` (tests), `V…` (verifications).
+**`docs/DESIGN.md` is the design record**: every decision, test and verification
+identifier cited in code comments (`G…`, `N…`, `H…`, `D…`, `T…`, `V…`, `Q…`), plus a map
+of the sections they cite. The implementation specifications it replaces (`Garage.md`,
+`cilium_sso.md`, `hebergement-ovh-baremetal.md`) were retired once implemented: a comment
+citing `Specs/Garage.md §…` resolves there. A new decision, or a deviation found in
+deployment, is recorded in `docs/DESIGN.md` in the same commit.
+
+Specifications of work **not yet done** stay outside the repository, in `../Specs/`:
+`Scaleway-OVH.md` (European OpenTofu target), `noah-bootstrap-network-tailscale.md`, and
+`carte-etat-noah.md` (platform target architecture, source of the `D` decisions).
 
 ## Commands
 
@@ -64,8 +71,9 @@ python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflar
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
-python3 noah.py setup gitops --domain example.com --node-ip <ip> [--with-stalwart]
-python3 noah.py cluster bootstrap [--flux-branch <b>]   # deploy-key token from $GITHUB_TOKEN
+python3 noah.py setup gitops --domain example.com --node-ip <ip> [--without-stalwart]
+python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
+python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | destroy
 python3 noah.py flux sync | status | logs
 python3 noah.py secrets canonical --show | apply | rotate --service <svc> [--apply]
@@ -150,8 +158,8 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Component | Version | Pinned in |
 |---|---|---|
 | K3s | v1.30.5+k3s1 | `Ansible/bootstrap-k3s.yml` (`k3s_version`, three plays); `--k3s-version` overrides |
-| Helm charts | ranges `>=floor <next-major` | `gitops/**/helmrelease.yaml` |
-| Flux | v2.10.0 | `clusters/production/flux-system/gotk-components.yaml`, regenerated by `flux bootstrap` with the CLI that the `flux-bootstrap` role installs (latest, **unpinned**) |
+| Helm charts | ranges `>=floor <next-major`; **Cilium `<1.21.0`** while the host firewall is on (DESIGN.md F12) | `gitops/**/helmrelease.yaml` |
+| Flux | v2.10.1 | `clusters/production/flux-system/gotk-components.yaml`, regenerated by `flux bootstrap` with the CLI that the `flux-bootstrap` role installs (latest, **unpinned**) |
 | Cilium CLI on the node | latest stable, **unpinned** | `Ansible/roles/cilium-preflight/tasks/main.yml` |
 | Garage | v1.0.1 | `Ansible/roles/garage-install/defaults/main.yml` |
 | Stalwart / stalwart-cli | v0.16.27 / 1.0.10 | `gitops/apps-extra/stalwart/statefulset.yaml`, `provision-config-job.yaml` |
@@ -176,7 +184,7 @@ When you bump a version, update the table in the main README too.
   the tracked branch. Both, plus any test-only opt-in, must be reverted before merging,
   **on a separate merge branch**: reverting on the branch the cluster tracks makes Flux
   prune live workloads.
-- `Tests/test_gitops.py::TestAppsExtraWiring` fails while Stalwart is enabled in
+- `Tests/test_gitops.py::TestAppsExtraWiring` fails while Stalwart is left out of
   `gitops/apps-extra/kustomization.yaml`. Expected on a test branch, never on `main`.
 - **Flux stuck for 30 minutes** on the health checks of an older revision:
   `kubectl -n flux-system rollout restart deploy/kustomize-controller`.
@@ -185,6 +193,24 @@ When you bump a version, update the table in the main README too.
 - **DNS records outlive `destroy`**: external-dns deletes only while it runs. Clean the
   Cloudflare zone, or the records point at a released Elastic IP.
 - `setup initialize` is apt-only; the Ansible roles are apt-only too.
+- **Targets outside AWS** (`docs/DESIGN.md`, decisions H): code ready, not
+  validated on a real machine. `cluster bootstrap` turns the host firewall on unless the
+  AWS inventory exists, and then requires `--operator-cidr`. Two hypotheses of the role
+  are unverified (Q3: pods reach the host via `cilium_host`/`cilium_net`/`lxc*`; Q8: the
+  `systemd-run` rollback timer survives the SSH session): check them on the next cluster.
+  The table does not filter `hostPort`/`NodePort` (eBPF, before netfilter): never add a
+  `NodePort` or `LoadBalancer` Service (`Tests/test_host_firewall.py` T5).
+- **Cilium host firewall** (`docs/DESIGN.md` F1-F13) is on, in **audit**. A host policy
+  (CCNP with `nodeSelector`) belongs in `gitops/network-policies/` only: one landing alone,
+  in an earlier stage, closes everything it does not open (TF10). Anything it opens must
+  also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy
+  is toggled by `setup gitops [--without-stalwart]` in `network-policies/kustomization.yaml`
+  as well as `apps-extra/`. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
+  (6 December 2026, DESIGN.md open items). No HTTP rule in any policy while it is on: Envoy
+  runs on the host, and the host firewall drops the pod's reply (deviation 9).
+- **Topology C** (machine behind a router): the public address must be fixed, the router
+  forwards 80/443 (and mail), and the host usually cannot reach its own public address;
+  the hairpin workarounds (CoreDNS rewrite, `/etc/hosts`, local probes) stay on every target.
 - The Cilium pod CIDR is `10.42.0.0/16`, set identically in the `cilium-preflight` role
   and the Cilium HelmRelease (the chart default `10.0.0.0/8` contains the AWS VPC). It
   cannot change on a live cluster, and no infrastructure prefix may overlap it.

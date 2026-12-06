@@ -638,11 +638,37 @@ def run_bootstrap(
     ansible_dir: Path,
     git_token: str | None = None,
     git_provider: str | None = None,
+    host_firewall: bool = False,
+    operator_cidr: str | None = None,
+    host_firewall_force: bool = False,
+    preflight: bool = False,
 ) -> int:
     """Drive the bootstrap end-to-end. Returns the Ansible exit code."""
 
     node_list = _resolve_nodes(node, nodes, ha)
     _check_existing_cluster(force_reset)
+
+    from Scripts.gitops.gitops_init import stalwart_enabled
+    with_stalwart = stalwart_enabled(ansible_dir.parent / "gitops")
+
+    # hebergement-ovh-baremetal.md H8: refuse at the start rather than fail
+    # half-way on a machine no NOAH code created.
+    skip_ansible = os.environ.get("NOAH_SKIP_ANSIBLE", "false").lower() in ("1", "true", "yes")
+    if preflight and not skip_ansible:
+        from Scripts.cluster_create.preflight_utils import run_preflight
+        from Scripts.security.canonical_store import get_canonical_store
+        declared = get_canonical_store(ansible_dir.parent).get_node_public_ip()
+        for address in node_list:
+            passed, _ = run_preflight(
+                node=address, ssh_user=ssh_user, ssh_key=ssh_key,
+                node_ip=declared if address == node_list[0] else None,
+                with_stalwart=with_stalwart, project_root=ansible_dir.parent,
+            )
+            if not passed:
+                click.echo(f"\n✘ {address} does not meet the host contract. Fix it, or "
+                           "pass --skip-preflight to bootstrap anyway.", err=True)
+                return 1
+            click.echo("")
 
     age_payload = _load_age_private_key(age_key_file)
 
@@ -698,6 +724,14 @@ def run_bootstrap(
     }
     if k3s_version:
         extra_vars["k3s_version"] = k3s_version
+    extra_vars["host_firewall"] = bool(host_firewall)
+    # Always: the flux-bootstrap role seeds it into cluster-vars for the Cilium
+    # host policy (DESIGN.md F6), whether or not nftables runs.
+    if operator_cidr:
+        extra_vars["operator_cidr"] = operator_cidr
+    if host_firewall:
+        extra_vars["host_firewall_mail"] = with_stalwart
+        extra_vars["host_firewall_force"] = bool(host_firewall_force)
     # Seed the operator-declared node public IP (recorded by `setup gitops
     # --node-ip` in the canonical store) so the flux-bootstrap role writes
     # NODE_PUBLIC_IP into cluster-vars and Flux substitutes ${NODE_PUBLIC_IP}
@@ -730,6 +764,10 @@ def run_bootstrap(
     click.echo(f"   nodes:     {', '.join(node_list)}")
     click.echo(f"   domain:    {domain}")
     click.echo(f"   flux repo: {ssh_url} (branch {flux_branch}, path {flux_path})")
+    click.echo("   host firewall: " + (
+        f"nftables on, SSH and API from {operator_cidr}" if host_firewall
+        else "nftables off (a security group filters the node)")
+        + f"; Cilium host policy: SSH and API from {operator_cidr}")
     click.echo("")
 
     with tempfile.TemporaryDirectory(prefix="noah-bootstrap-") as tmpdir:
@@ -920,5 +958,12 @@ def show_cluster_status_v2() -> int:
 
     click.echo("\n== hostPort reachability ==")
     click.echo(_host_port_report(_run))
+
+    # docs/DESIGN.md F2, F13: host firewall state and drops towards the node.
+    from Scripts.cluster_create.verify_utils import (
+        host_firewall_rows,
+        print_host_firewall,
+    )
+    print_host_firewall(*host_firewall_rows())
 
     return 0

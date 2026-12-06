@@ -1,0 +1,17 @@
+---
+# The node itself (kubelet liveness/readiness probes, the API server's own
+# calls) may reach every pod. With hostFirewall off, Cilium allowed this
+# implicitly; with it on, local traffic is subject to policy (QH13 in
+# DESIGN.md), and default-deny would make every probe fail in enforce mode:
+# pods restarted in a loop, cluster-wide. `host` is the local node only, not
+# traffic DNATed from a hostPort (that keeps its world source).
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: allow-host-to-pods
+spec:
+  description: "The local node (kubelet probes) reaches every pod"
+  endpointSelector: {}
+  ingress:
+    - fromEntities:
+        - host
