@@ -23,7 +23,7 @@ A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
   from this repository: Cilium, ingress-nginx, cert-manager, external-dns, CoreDNS,
-  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (opt-in).
+  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default).
 - **Object storage**: Garage on separate machines, out of the cluster's reach.
 
 Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
@@ -38,7 +38,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 |---|---|
 | `noah.py` | every CLI command; Garage and `garage infra` (the OpenTofu wrapper) are defined inline |
 | `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `preflight_utils.py` (host contract), `verify_utils.py`, `flux_utils.py` |
-| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart opt-in, templates of every out-of-band Secret (`render_app_secret_manifests`) |
+| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart toggle, templates of every out-of-band Secret (`render_app_secret_manifests`) |
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
@@ -71,7 +71,7 @@ python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflar
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
-python3 noah.py setup gitops --domain example.com --node-ip <ip> [--with-stalwart]
+python3 noah.py setup gitops --domain example.com --node-ip <ip> [--without-stalwart]
 python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
 python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | destroy
@@ -184,7 +184,7 @@ When you bump a version, update the table in the main README too.
   the tracked branch. Both, plus any test-only opt-in, must be reverted before merging,
   **on a separate merge branch**: reverting on the branch the cluster tracks makes Flux
   prune live workloads.
-- `Tests/test_gitops.py::TestAppsExtraWiring` fails while Stalwart is enabled in
+- `Tests/test_gitops.py::TestAppsExtraWiring` fails while Stalwart is left out of
   `gitops/apps-extra/kustomization.yaml`. Expected on a test branch, never on `main`.
 - **Flux stuck for 30 minutes** on the health checks of an older revision:
   `kubectl -n flux-system rollout restart deploy/kustomize-controller`.
@@ -204,7 +204,7 @@ When you bump a version, update the table in the main README too.
   (CCNP with `nodeSelector`) belongs in `gitops/network-policies/` only: one landing alone,
   in an earlier stage, closes everything it does not open (TF10). Anything it opens must
   also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy
-  is toggled by `setup gitops --with-stalwart` in `network-policies/kustomization.yaml`
+  is toggled by `setup gitops [--without-stalwart]` in `network-policies/kustomization.yaml`
   as well as `apps-extra/`. QH9, QH1, QH3, QH13 are unverified: check them, console
   open, the first time a cluster runs it.
 - **Topology C** (machine behind a router): the public address must be fixed, the router

@@ -147,7 +147,8 @@ python3 noah.py garage infra apply --operator-cidr <your-ip>/32
   `0.0.0.0/0` is refused.
 - The result is `Infra/aws/infra-inventory.json`: the compute node's public IP, the
   Garage nodes' private IPs and data disks. It contains no secret.
-- Planning to run mail? Add `TF_VAR_mail_enabled=true` now, see
+- The mail ports (25, 465, 587, 143, 993) open by default, for Stalwart. Leaving mail
+  out? Add `TF_VAR_mail_enabled=false` now, see
   [Mail prerequisites](#mail-prerequisites-stalwart).
 
 ### Step 2: egress for the private subnet
@@ -283,7 +284,8 @@ On AWS, omit `--node-ip`: while `Infra/aws/infra-inventory.json` exists, `setup 
 takes `compute_node.public_ip` from it and refuses a different `--node-ip`. Every
 `garage infra apply` after a `destroy` allocates a new Elastic IP, and the canonical
 store still holds the old, released one. On an existing host, `--node-ip` can be
-omitted on later runs (the recorded value is reused). Add `--with-stalwart` for mail.
+omitted on later runs (the recorded value is reused). Stalwart is included; add
+`--without-stalwart` to leave mail out.
 
 Application secrets are **not** written into `gitops/`; they are delivered at step 5.
 Flux reads the pushed repository, so the commit must be on the branch it tracks.
@@ -401,7 +403,7 @@ errors.
 | Headlamp | `https://headlamp.your-domain.com` | "Sign in with OIDC" → Authentik |
 | Cilium GUI (Hubble UI) | `https://cilium.your-domain.com` | Authentik forward-auth |
 | Nextcloud | `https://nextcloud.your-domain.com` | "Log in with Authentik", or local `admin` |
-| Stalwart *(opt-in)* | `https://mail.your-domain.com/account/` | your Authentik email → Authentik |
+| Stalwart | `https://mail.your-domain.com/account/` | your Authentik email → Authentik |
 | Stalwart console | `https://mail.your-domain.com/admin/` | Authentik, or break-glass `admin` (`secrets canonical --show`, service `stalwart`) |
 
 The OIDC clients (Headlamp, Nextcloud, Stalwart) and the Hubble forward-auth proxy are
@@ -412,23 +414,24 @@ email is `akadmin@your-domain.com`.
 
 ## Mail prerequisites (Stalwart)
 
-Stalwart is **opt-in**. Enable it, then push:
+Stalwart is **deployed by default**. To leave it out, then push:
 
 ```bash
-python3 noah.py setup gitops --domain your-domain.com --with-stalwart
-git add gitops/ && git commit -m 'feat: enable Stalwart mail' && git push
+python3 noah.py setup gitops --domain your-domain.com --without-stalwart
+git add gitops/ && git commit -m 'chore: leave Stalwart mail out' && git push
 ```
 
-The flag is **not sticky**: a later `setup gitops` without it removes Stalwart from
-`gitops/apps-extra/kustomization.yaml`, and Flux prunes the namespace. Its manifests and
-secrets stay in place either way.
+The flag is **not sticky**: a later `setup gitops` without it puts Stalwart back in
+`gitops/apps-extra/kustomization.yaml`; with it, Flux prunes the namespace. Its manifests
+and secrets stay in place either way. Without Stalwart, also set
+`TF_VAR_mail_enabled=false` so the mail ports stay closed.
 
 Delivering real mail needs three things no manifest can do:
 
-1. **Inbound ports and reverse DNS.** Both are opt-in variables of `Infra/aws/`:
+1. **Inbound ports and reverse DNS.** Both are variables of `Infra/aws/`. The ports are
+   open by default (`mail_enabled`); the reverse DNS is set only on request:
 
    ```bash
-   export TF_VAR_mail_enabled=true                      # opens 25, 465, 587, 143, 993
    export TF_VAR_mail_ptr_domain=mail.your-domain.com   # PTR of the Elastic IP
    python3 noah.py garage infra apply --operator-cidr <cidr>
    ```

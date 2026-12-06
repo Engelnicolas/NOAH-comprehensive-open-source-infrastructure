@@ -166,9 +166,9 @@ variable "name_prefix" {
 }
 
 variable "mail_enabled" {
-  description = "Open the inbound mail ports (25, 465, 587, 143, 993) on the compute node, for the opt-in Stalwart server. Off by default: a default install publishes no mail service. Outbound TCP 25 stays throttled by AWS until the account-level removal request is granted; no resource here can lift it."
+  description = "Open the inbound mail ports (25, 465, 587, 143, 993) on the compute node, for the Stalwart server, deployed by default. Set false with setup gitops --without-stalwart. Outbound TCP 25 stays throttled by AWS until the account-level removal request is granted; no resource here can lift it."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "mail_ptr_domain" {

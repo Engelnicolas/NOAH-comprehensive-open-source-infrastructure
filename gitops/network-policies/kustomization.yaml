@@ -12,11 +12,11 @@
 #      A wrong port raises no error: it yields an allow that matches nothing.
 #   2. Any change that adds a data path ships its allow in the same change.
 #
-# Stalwart (opt-in) carries its POD policies in gitops/apps-extra/stalwart/,
+# Stalwart (on by default) carries its POD policies in gitops/apps-extra/stalwart/,
 # so they exist only when Stalwart does. Its HOST policy (mail ports on the
-# node) lives in ./stalwart/ here, and `setup gitops --with-stalwart` adds the
-# `- stalwart` entry below in the same change as apps-extra: a host policy must
-# never land in an earlier stage than host.yaml (DESIGN.md F10).
+# node) lives in ./stalwart/ here, and `setup gitops` toggles the `- stalwart`
+# entry below in the same change as apps-extra: a host policy must never land
+# in an earlier stage than host.yaml (DESIGN.md F10).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -32,3 +32,4 @@ resources:
   - nextcloud.yaml
   - allow-host-to-pods.yaml
   - host.yaml
+  - stalwart

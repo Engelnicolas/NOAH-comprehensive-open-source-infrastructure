@@ -162,6 +162,7 @@ local traffic implicitly; `allow-host-to-pods.yaml` keeps kubelet probes working
 | **M1** | `postmaster@` and `abuse@` are Stalwart **mailing lists** delivering to `akadmin@` | RFC 5321 requires postmaster; DMARC sends its reports there. An alias on an account signed in through OIDC is undocumented (QM1); a list takes local recipients by address |
 | **M2** | DMARC `p=none` until AM1-AM3 pass, then `p=quarantine` in a separate commit | `quarantine` before any receiver has checked a signature bets deliverability on an unobserved setup |
 | **M3** | Every plan change bumps `noah/apply-plan-revision` and restates all fields of the changed object | Flux re-runs the Job only on a spec change; a partial upsert can reset fields |
+| **M4** | Stalwart is deployed by default (6 December 2026): `setup gitops --without-stalwart` and `TF_VAR_mail_enabled=false` leave it out; the PTR (`mail_ptr_domain`) stays on request | Mail is part of the platform, and the in-cluster notification relay works without outbound 25 or a PTR; the PTR cannot be a default, AWS refuses it until the A record resolves |
 
 SPF `v=spf1 mx -all` and DKIM selector `stalwart` (RSA 2048, `relaxed/relaxed`) were
 checked offline on 5 December 2026: the published public key matches the signing key.

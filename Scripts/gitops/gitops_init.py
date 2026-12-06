@@ -109,9 +109,9 @@ _STALWART_KUSTOMIZATIONS = ("apps-extra", "network-policies")
 def _set_stalwart_enabled(gitops_dir: Path, enabled: bool, print_status) -> None:
     """Add or remove the `stalwart` entry in every kustomization that lists it.
 
-    Stalwart is opt-in: a default install leaves it out of the Flux
-    reconciliation graph because delivering real mail needs prerequisites at
-    the host's provider (outbound TCP 25, a PTR record) that no manifest provides.
+    Stalwart is on by default; `--without-stalwart` leaves it out of the Flux
+    reconciliation graph, e.g. on a host where the provider's prerequisites
+    (outbound TCP 25, a PTR record) will never be met.
     Only the Kustomization entries are toggled — the manifests under
     apps-extra/stalwart/ and network-policies/stalwart/ and the rendered
     stalwart-* Secrets are unaffected, so enabling it later needs no other change.
@@ -684,7 +684,7 @@ def setup_gitops(
     project_root: Path,
     print_status,
     node_public_ip: str | None = None,
-    with_stalwart: bool = False,
+    with_stalwart: bool = True,
 ) -> None:
     """
     Prepare the gitops/ subdirectory in-place: substitute domain, fill secrets,
@@ -695,9 +695,9 @@ def setup_gitops(
     nginx-ingress' publish-status-address) is substituted too, so external-dns
     publishes DNS records pointing at the node's fixed public IP.
 
-    `with_stalwart` opts the mail server into the Flux reconciliation graph. It
-    is not sticky: the apps-extra Kustomization is rewritten to match on every
-    run, so a later run without the flag removes Stalwart again.
+    `with_stalwart` (on by default) puts the mail server in the Flux
+    reconciliation graph. It is not sticky: the kustomizations are rewritten to
+    match on every run, so a later run with it False removes Stalwart again.
 
     After running, commit and push the NOAH repo so Flux can reconcile:
         git add gitops/ && git commit -m 'chore: update GitOps configuration'

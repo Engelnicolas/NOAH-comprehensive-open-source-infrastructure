@@ -314,7 +314,7 @@ class TestSetupGitopsInPlace:
     records the node IP in the canonical store, then SOPS-encrypts. SOPS, the
     canonical store and secret generation are mocked."""
 
-    def _run(self, project_root, node_public_ip=None, with_stalwart=False):
+    def _run(self, project_root, node_public_ip=None, with_stalwart=True):
         from Scripts.gitops import gitops_init
 
         hr_dir = project_root / "gitops" / "infrastructure" / "nginx-ingress"
@@ -325,7 +325,7 @@ class TestSetupGitopsInPlace:
             "publish-status-address: ${NODE_PUBLIC_IP}\n"
         )
 
-        # setup_gitops toggles the opt-in Stalwart entry here.
+        # setup_gitops toggles the Stalwart entry here.
         extra_dir = project_root / "gitops" / "apps-extra"
         extra_dir.mkdir(parents=True)
         (extra_dir / "kustomization.yaml").write_text(
@@ -361,13 +361,13 @@ class TestSetupGitopsInPlace:
             (project_root / "gitops" / "apps-extra" / "kustomization.yaml").read_text()
         )["resources"]
 
-    def test_stalwart_is_absent_by_default(self, project_root):
+    def test_stalwart_is_present_by_default(self, project_root):
         self._run(project_root)
-        assert self._apps_extra_resources(project_root) == ["nextcloud"]
-
-    def test_with_stalwart_adds_it_to_the_reconciliation_graph(self, project_root):
-        self._run(project_root, with_stalwart=True)
         assert self._apps_extra_resources(project_root) == ["nextcloud", "stalwart"]
+
+    def test_without_stalwart_removes_it_from_the_reconciliation_graph(self, project_root):
+        self._run(project_root, with_stalwart=False)
+        assert self._apps_extra_resources(project_root) == ["nextcloud"]
 
     def test_leaves_domain_placeholder_for_flux(self, project_root):
         hr, _ = self._run(project_root)
@@ -560,8 +560,8 @@ def test_sops_encrypt_integration(project_root, tmp_path):
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-# Reconciled by default. Stalwart is opt-in (`setup gitops --with-stalwart`),
-# so its directory exists but must NOT be listed in the committed Kustomization.
+# Reconciled by default and listed in the committed Kustomization. Stalwart can
+# be left out (`setup gitops --without-stalwart`), but is on by default.
 APPS_EXTRA = ('nextcloud',)
 OPTIONAL_APPS_EXTRA = ('stalwart',)
 
@@ -573,7 +573,7 @@ def _load_yaml(path):
 class TestAppsExtraWiring:
     def test_kustomization_lists_exactly_the_default_apps(self):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
-        assert sorted(listed) == sorted(APPS_EXTRA)
+        assert sorted(listed) == sorted(APPS_EXTRA + OPTIONAL_APPS_EXTRA)
 
     def test_every_app_directory_is_default_or_optional(self):
         """Catches an app added to the manifests but wired into neither list."""
@@ -589,9 +589,9 @@ class TestAppsExtraWiring:
         assert app in listed
 
     @pytest.mark.parametrize('app', OPTIONAL_APPS_EXTRA)
-    def test_optional_app_is_not_listed_by_default(self, app):
+    def test_optional_app_is_listed_by_default(self, app):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
-        assert app not in listed
+        assert app in listed
 
     @pytest.mark.parametrize('app', APPS_EXTRA + OPTIONAL_APPS_EXTRA)
     def test_app_declares_its_own_namespace(self, app):

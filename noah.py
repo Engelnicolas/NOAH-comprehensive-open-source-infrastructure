@@ -1102,10 +1102,12 @@ def reset(force):
                    '${NODE_PUBLIC_IP}. Defaults to compute_node.public_ip in '
                    'Infra/aws/infra-inventory.json when that file exists (a '
                    'different value is refused), else to the canonical store.')
-@click.option('--with-stalwart', 'with_stalwart', is_flag=True,
-              help='Deploy the Stalwart mail server (opt-in: needs outbound TCP 25 '
-                   'and a PTR record on the node). Not sticky — a later run without '
-                   'this flag removes it from the reconciliation graph again.')
+@click.option('--with-stalwart/--without-stalwart', 'with_stalwart', default=True,
+              show_default=True,
+              help='Deploy the Stalwart mail server (on by default; sending outside '
+                   'needs outbound TCP 25 and a PTR record on the node). Not sticky — '
+                   'a later run with --without-stalwart removes it from the '
+                   'reconciliation graph again.')
 @click.pass_context
 def gitops(ctx, domain, node_ip, with_stalwart):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
@@ -1132,7 +1134,7 @@ def gitops(ctx, domain, node_ip, with_stalwart):
     click.echo(f"  Domain  : {domain}")
     click.echo(f"  Node IP : {node_ip or '(none — ${NODE_PUBLIC_IP} left unsubstituted)'}")
     click.echo(f"  GitOps  : {project_root / 'gitops'}")
-    click.echo(f"  Stalwart: {'enabled' if with_stalwart else 'disabled (--with-stalwart to deploy mail)'}")
+    click.echo(f"  Stalwart: {'enabled (--without-stalwart to leave mail out)' if with_stalwart else 'disabled'}")
     click.echo("")
 
     try:

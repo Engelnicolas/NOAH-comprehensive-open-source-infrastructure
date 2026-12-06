@@ -58,7 +58,7 @@ gitops/
 │   └── cilium-auth/            # Cilium GUI (Hubble UI) ingress + Authentik forward-auth
 ├── apps-extra/
 │   ├── nextcloud/              # file sync & share (OIDC via Authentik)
-│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — opt-in, see below
+│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — on by default, see below
 └── network-policies/           # default-deny + allows, applied last (see Network baseline)
 ```
 
@@ -74,12 +74,11 @@ external-dns → cert-manager → cilium → nginx-ingress
                                     → network-policies (always last)
 ```
 
-Stalwart is the one component absent from a default install: it is listed in
-`gitops/apps-extra/kustomization.yaml` only when `setup gitops` is run with
-`--with-stalwart`. Because `apps-extra` reconciles with `prune: true`, dropping
-the flag on a later run deletes the `stalwart` namespace and everything in it.
-Its manifests and its entries in the canonical secrets store are untouched
-either way.
+Stalwart is the one component a default install can leave out: it is listed in
+`gitops/apps-extra/kustomization.yaml` unless `setup gitops` is run with
+`--without-stalwart`. Because `apps-extra` reconciles with `prune: true`, that
+flag deletes the `stalwart` namespace and everything in it. Its manifests and
+its entries in the canonical secrets store are untouched either way.
 
 ---
 
@@ -300,7 +299,7 @@ Also required before production, and not delivered by moving to three nodes:
 
 ## Mail (Stalwart)
 
-Stalwart is opt-in (`setup gitops --with-stalwart`); first-time prerequisites (ports,
+Stalwart is on by default (`setup gitops --without-stalwart` leaves it out); first-time prerequisites (ports,
 PTR, outbound 25, the one restart) are in the
 [Deployment Guide](DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).
 

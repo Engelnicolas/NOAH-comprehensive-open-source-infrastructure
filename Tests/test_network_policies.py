@@ -94,7 +94,7 @@ class TestKustomizationWiring:
             (STALWART.parent / 'kustomization.yaml').read_text())['resources']
         assert STALWART.name in listed
         # A policy in the (optional) stalwart namespace would fail the baseline.
-        for path in _baseline_files():
+        for path in (f for f in _baseline_files() if f.suffix == '.yaml'):
             for doc in _docs(path):
                 assert doc['metadata'].get('namespace') != 'stalwart', path.name
 
@@ -354,7 +354,7 @@ class TestHostFirewall:
             assert not mail & set(_ports(rule))
         assert set(_ports(_host('host-ingress-mail')['spec']['ingress'][0])) == mail
         listed = yaml.safe_load((BASELINE / 'kustomization.yaml').read_text())['resources']
-        assert 'stalwart' not in listed, 'Stalwart is opt-in: disabled by default'
+        assert 'stalwart' in listed, 'Stalwart is on by default'
         sub = yaml.safe_load((BASELINE / 'stalwart/kustomization.yaml').read_text())
         assert sub['resources'] == ['host-policy.yaml']
 

@@ -1,9 +1,9 @@
 ---
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Stalwart (mail) is opt-in, so it is absent here by default: delivering real
-# mail needs prerequisites at the host's provider or network operator (outbound
-# TCP 25, a PTR record for the public address) that no manifest can provide. Its manifests stay in stalwart/ either way —
-# `noah setup gitops --with-stalwart` adds the entry back below.
+# Stalwart (mail) is on by default. `noah setup gitops --without-stalwart`
+# removes the entry below, e.g. where the host's provider will never grant
+# outbound TCP 25 or a PTR record; its manifests stay in stalwart/ either way.
 resources:
   - nextcloud
+  - stalwart

@@ -75,7 +75,7 @@ spec:
             - port: "6443"
               protocol: TCP
     # Notifications through the in-cluster Stalwart relay. Matches nothing
-    # when Stalwart (opt-in) is absent; the ingress side lives with Stalwart.
+    # when Stalwart is left out (--without-stalwart); the ingress side lives with Stalwart.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: stalwart

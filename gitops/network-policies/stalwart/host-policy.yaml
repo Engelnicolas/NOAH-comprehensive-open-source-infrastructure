@@ -1,7 +1,7 @@
 ---
 # Mail ports on the node, only while Stalwart is enabled (DESIGN.md F10).
-# Listed by gitops/network-policies/kustomization.yaml only when
-# `setup gitops --with-stalwart` adds the entry, in the same change as
+# Listed by gitops/network-policies/kustomization.yaml unless
+# `setup gitops --without-stalwart` removes the entry, in the same change as
 # apps-extra. It lives HERE, in the network-policies stage, and not with
 # Stalwart's pod policies in apps-extra: apps-extra lands first, and a host
 # policy alone would leave the node with nothing but the mail ports open.

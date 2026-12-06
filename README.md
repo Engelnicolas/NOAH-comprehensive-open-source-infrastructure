@@ -41,7 +41,7 @@ go near it.
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. A compromised cluster cannot erase its backups. |
 | ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state); bare metal uses the same hand-written inventory file. |
 | 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. OVHcloud and physical machines: code ready, not yet validated on real hardware. |
-| ✉️ **Mail, if you want it** | Stalwart (SMTP, IMAP, JMAP) is opt-in, signs users in through Authentik and relays the platform's notifications. |
+| ✉️ **Mail included** | Stalwart (SMTP, IMAP, JMAP) is deployed by default, signs users in through Authentik and relays the platform's notifications. |
 
 ## How it works
 
@@ -79,7 +79,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Headlamp** | Kubernetes dashboard, OIDC | chart ≥ 0.46.0 |
 | **Hubble UI** | Live network flows, forward-auth | with Cilium |
 | **Nextcloud** | File sync and share, OIDC | chart ≥ 9.4.4 |
-| **Stalwart** *(opt-in)* | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
+| **Stalwart** | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
@@ -131,10 +131,10 @@ python3 noah.py password show-password      # Authentik admin: akadmin
 | Headlamp | `https://headlamp.<domain>` | Sign in with OIDC → Authentik |
 | Cilium GUI (Hubble UI) | `https://cilium.<domain>` | Authentik forward-auth |
 | Nextcloud | `https://nextcloud.<domain>` | Log in with Authentik, or local `admin` |
-| Stalwart *(opt-in)* | `https://mail.<domain>/account/` | your Authentik email address → Authentik |
+| Stalwart | `https://mail.<domain>/account/` | your Authentik email address → Authentik |
 | Stalwart console | `https://mail.<domain>/admin/` | Authentik, or break-glass `admin` |
 
-**Mail is opt-in:** `setup gitops --with-stalwart`, then push. In Stalwart a user's mailbox
+**Mail is on by default** (`setup gitops --without-stalwart` leaves it out). In Stalwart a user's mailbox
 is their Authentik email, so give people a `<name>@<domain>` address in Authentik. Sending
 to the outside world from AWS needs AWS to lift its outbound port 25 block; see
 [Mail prerequisites](docs/DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).
