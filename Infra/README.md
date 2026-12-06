@@ -205,6 +205,11 @@ state** that bills until somebody notices. The provider cancels it from version
 pins `aws >= 5.86.0` and why `.terraform.lock.hcl` must be committed. Below
 that floor, `tofu destroy` reports success and leaks money in silence.
 
+The provider cancels only the requests of instances **still in the state**. An
+instance terminated from the console before `destroy` is dropped from the state
+at refresh: its persistent request stays open and AWS relaunches it (seen on
+6 December 2026). Destroy through OpenTofu only, and cancel any survivor by hand.
+
 ### Bootstrap order — the step that does not show
 
 The Garage nodes are in a **private subnet**: they have **no egress at all**

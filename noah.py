@@ -778,11 +778,18 @@ def garage_infra_power(ctx, state, target, operator_cidr, node_count):
 @garage_infra.command('destroy')
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True)
+@click.option('--auto-approve', is_flag=True, default=False,
+              help="Skip both confirmations, this command's and OpenTofu's "
+                   "(needed without a terminal: they cannot both read stdin).")
 @click.pass_context
-def garage_infra_destroy(ctx, target, operator_cidr):
+def garage_infra_destroy(ctx, target, operator_cidr, auto_approve):
     """tofu destroy — then CHECK that no Spot request survived."""
-    click.confirm(f"Destroy every machine of Infra/{target}?", abort=True)
-    rc = _tofu(['destroy'], target, ['-var', f'operator_cidr={operator_cidr}'])
+    args = ['-var', f'operator_cidr={operator_cidr}']
+    if auto_approve:
+        args.append('-auto-approve')
+    else:
+        click.confirm(f"Destroy every machine of Infra/{target}?", abort=True)
+    rc = _tofu(['destroy'], target, args)
     click.echo("")
     click.echo("⚠️  Now check that no persistent Spot request survived:")
     click.echo("     aws ec2 describe-spot-instance-requests \\")
@@ -790,7 +797,10 @@ def garage_infra_destroy(ctx, target, operator_cidr):
     click.echo("   It must return nothing. An uncancelled request relaunches an")
     click.echo("   instance OUTSIDE the state that bills until someone notices.")
     click.echo("   The provider cancels it from 5.86.0 on — the floor pinned in")
-    click.echo("   required_providers (§16.2, V11).")
+    click.echo("   required_providers (§16.2, V11) — but only for instances still in")
+    click.echo("   the state: one terminated from the console first is dropped at")
+    click.echo("   refresh and its request is left open. Cancel any survivor with")
+    click.echo("     aws ec2 cancel-spot-instance-requests --spot-instance-request-ids <id>")
     sys.exit(rc)
 
 

@@ -466,13 +466,18 @@ How users get a mailbox, how the notification relay works and the known limits:
 ## Tearing down
 
 ```bash
-python3 noah.py garage infra destroy --operator-cidr <cidr>
+python3 noah.py garage infra destroy --operator-cidr <cidr>   # --auto-approve without a terminal
 aws ec2 describe-spot-instance-requests --filters Name=state,Values=open,active --region eu-west-3
 ```
 
 Keep the step 1 `TF_VAR_*` exports (and the mail ones, if set): `destroy` needs the same
 variables. The second command must return nothing: a persistent Spot request that survives
-relaunches an instance outside the state. The AWS provider ≥ 5.86.0 (pinned) cancels it.
+relaunches an instance outside the state. The AWS provider ≥ 5.86.0 (pinned) cancels the
+requests of the instances it destroys. **Do not terminate the instances from the console
+first**: OpenTofu then drops them from its state at refresh and never cancels their
+requests, which AWS fulfils again within two minutes. Cancel a survivor with
+`aws ec2 cancel-spot-instance-requests --spot-instance-request-ids <id>`, then terminate
+the instance it launched.
 
 **DNS records outlive the cluster.** external-dns deletes records only while it runs;
 once the machines are gone, the A records still point at the released Elastic IP, which
