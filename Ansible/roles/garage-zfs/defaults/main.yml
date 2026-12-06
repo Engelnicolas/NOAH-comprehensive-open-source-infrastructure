@@ -18,3 +18,8 @@ garage_data_dir: /srv/garage/data
 # OpenZFS support makes the pool unreachable at the next reboot. Set to true
 # only when the kernel/OpenZFS pairing has genuinely been verified.
 garage_allow_hwe_kernel: false
+
+# GA kernel series of each supported release (major.minor of `uname -r`).
+# One entry per release of DESIGN.md H9; a release missing here is refused.
+garage_ga_kernel_series:
+  "26.04": "7.0"

@@ -116,6 +116,7 @@ validated yet**.
 | **H8** | `cluster preflight` checks the contract before any bootstrap | Refusing at the start is cheaper than failing half-way |
 | **H9** | Ubuntu Server 26.04 LTS only (24.04 until 6 December 2026); one version, never two | The roles are `apt`-only and one version is one path to test. 26.04: support to 2031 instead of 2029, kernel 7.0 GA, OpenZFS 2.4 |
 | **H10** | sshd hardened by role `common` on every target, through the drop-in `10-noah-hardening.conf`: no password, no root login, no agent forwarding, TCP forwarding `local` only; effective values checked with `sshd -T`. Not on the Garage nodes, which do not run `common` | Nothing set sshd before: the defaults of an OVHcloud image or a hand installation are unknown. A forwarded agent would give root on the compute node the operator's keys (condition 3); `local` keeps the `ssh -W` jump to Garage (deviation 6) |
+| **H11** | The Garage nodes refuse a kernel outside the GA series of their release (`garage_ga_kernel_series`, compared with the major.minor of `uname -r`), not a kernel whose name contains `-hwe-` | An HWE kernel never carries `hwe` in its name: the former test passed every kernel. On AWS the default `linux-aws` is rolling and moves to the HWE series during the release's lifetime, so the refusal can come on a fresh instance |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
 AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
@@ -283,6 +284,10 @@ deployment of the network baseline.
   x86-64-v3 (`m6a`, `t3a` qualify). `sudo` is `sudo-rs`: Ansible's known prompt bug needs
   a password, and C5 requires none. Instances already running keep 24.04
   (`ignore_changes = [ami]` in `spot.tf`): only a destroy and apply moves them.
+- **GA kernel on the AWS Garage nodes** (H11): nothing pins it. Once `linux-aws` rolls
+  to the next series, `garage deploy` refuses until a GA kernel is booted; no
+  `linux-aws-lts-26.04` metapackage was found on 6 December 2026. To settle before
+  the roll.
 - **Field trials** V1-V5, V7-V10.
 - **Known issue**: `garage infra destroy` cannot be driven non-interactively (its prompt
   consumes standard input before OpenTofu asks).

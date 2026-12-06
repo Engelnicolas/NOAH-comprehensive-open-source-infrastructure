@@ -105,8 +105,9 @@ data "aws_ami" "ubuntu" {
     name = "name"
     # GA kernel, deliberately NOT HWE: a kernel upgrade running ahead of
     # OpenZFS support makes the pool unreachable at the next reboot (§5.1,
-    # §18). The AMI only sets the starting point; the pin itself is held by
-    # the garage-zfs role.
+    # §18). The AMI only sets the starting point, and its default linux-aws
+    # kernel is rolling: the garage-zfs role refuses a kernel outside the GA
+    # series (H11); nothing pins it yet.
     values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-resolute-26.04-amd64-server-*"]
   }
 

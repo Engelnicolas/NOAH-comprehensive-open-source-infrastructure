@@ -285,7 +285,9 @@ Also required before production, and not delivered by moving to three nodes:
   not replicate them; the development single-disk shortcut would destroy the
   point of the mirror;
 - **GA kernel, never HWE** — a kernel ahead of OpenZFS support makes the pool
-  unreachable at the next reboot;
+  unreachable at the next reboot. `garage deploy` refuses any kernel outside the GA
+  series of the release (DESIGN.md H11). On AWS, the image's default `linux-aws`
+  kernel is rolling and leaves the GA series during the release's lifetime;
 - a **real TLS certificate** in front of the S3 API; the role generates a
   self-signed one, which encrypts the segment but authenticates nothing.
 
