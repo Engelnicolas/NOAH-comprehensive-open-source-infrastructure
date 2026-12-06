@@ -650,3 +650,27 @@ class TestMailRecords:
     def test_m2_dmarc_policy_is_none_until_validated(self):
         (dmarc,) = self._records()[('_dmarc.${DOMAIN}', 'TXT')]
         assert 'p=none' in dmarc
+
+    def test_tm3_spf_on_the_ehlo_name(self):
+        (spf,) = self._records()[('mail.${DOMAIN}', 'TXT')]
+        assert spf == 'v=spf1 a -all'
+
+    def test_m5_mta_sts_record_and_policy_host(self):
+        import yaml as _yaml
+        (sts,) = self._records()[('_mta-sts.${DOMAIN}', 'TXT')]
+        assert sts.startswith('v=STSv1; id=')
+        ingresses = list(_yaml.safe_load_all(
+            (REPO_ROOT / 'gitops/apps-extra/stalwart/ingress.yaml').read_text()))
+        (mta_sts,) = [i for i in ingresses
+                      if i['spec']['rules'][0]['host'] == 'mta-sts.${DOMAIN}']
+        (path,) = mta_sts['spec']['rules'][0]['http']['paths']
+        # Only the policy, never the admin interface, on this host.
+        assert (path['path'], path['pathType']) == ('/.well-known/mta-sts.txt', 'Exact')
+        assert mta_sts['spec']['tls'][0]['hosts'] == ['mta-sts.${DOMAIN}']
+
+    def test_m5_tls_reports_go_to_a_declared_address(self):
+        import re
+        (tlsrpt,) = self._records()[('_smtp._tls.${DOMAIN}', 'TXT')]
+        assert tlsrpt.startswith('v=TLSRPTv1;')
+        local = re.search(r'rua=mailto:([^@;]+)@\$\{DOMAIN\}', tlsrpt).group(1)
+        assert re.search(rf'"name": "{local}", "domainId": "#dom0"', self._plan())

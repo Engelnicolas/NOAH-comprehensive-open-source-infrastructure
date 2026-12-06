@@ -163,6 +163,7 @@ local traffic implicitly; `allow-host-to-pods.yaml` keeps kubelet probes working
 | **M2** | DMARC `p=none` until AM1-AM3 pass, then `p=quarantine` in a separate commit | `quarantine` before any receiver has checked a signature bets deliverability on an unobserved setup |
 | **M3** | Every plan change bumps `noah/apply-plan-revision` and restates all fields of the changed object | Flux re-runs the Job only on a spec change; a partial upsert can reset fields |
 | **M4** | Stalwart is deployed by default (6 December 2026): `setup gitops --without-stalwart` and `TF_VAR_mail_enabled=false` leave it out; the PTR (`mail_ptr_domain`) stays on request | Mail is part of the platform, and the in-cluster notification relay works without outbound 25 or a PTR; the PTR cannot be a default, AWS refuses it until the A record resolves |
+| **M5** | MTA-STS in `testing` mode (6 December 2026): Stalwart serves the policy at `mta-sts.<domain>` through an Ingress exposing that one path; TLS-RPT reports go to `postmaster@`; `mail.<domain>` carries its own SPF (`a -all`) for the EHLO identity | `enforce` before any TLS report has been read would bet inbound mail on an unobserved setup, as M2 does for DMARC; reusing Stalwart's generated policy keeps the MX list in one place |
 
 SPF `v=spf1 mx -all` and DKIM selector `stalwart` (RSA 2048, `relaxed/relaxed`) were
 checked offline on 5 December 2026: the published public key matches the signing key.

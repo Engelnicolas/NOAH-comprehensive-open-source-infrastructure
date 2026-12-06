@@ -34,6 +34,13 @@ spec:
       recordTTL: 300
       targets:
         - "v=spf1 mx -all"
+    # SPF for the name the server announces in EHLO, which receivers check
+    # on their own: without it they get "none" for the HELO identity.
+    - dnsName: "mail.${DOMAIN}"
+      recordType: TXT
+      recordTTL: 300
+      targets:
+        - "v=spf1 a -all"
     # Selector must match the DkimSignature `selector` in apply-plan-configmap.yaml.
     - dnsName: "stalwart._domainkey.${DOMAIN}"
       recordType: TXT
@@ -49,3 +56,18 @@ spec:
         # separate commit sets p=quarantine. rua goes to the postmaster list
         # declared in apply-plan-configmap.yaml (M1).
         - "v=DMARC1; p=none; rua=mailto:postmaster@${DOMAIN}"
+    # MTA-STS (DESIGN.md M5): the policy itself is served by Stalwart through
+    # the stalwart-mta-sts Ingress. Change the id whenever that policy changes
+    # (mode, MX), or senders keep the cached one for max_age.
+    - dnsName: "_mta-sts.${DOMAIN}"
+      recordType: TXT
+      recordTTL: 300
+      targets:
+        - "v=STSv1; id=20261206"
+    # TLS-RPT: where senders report TLS failures. Without it the MTA-STS
+    # `testing` mode reports nowhere. Same postmaster list as DMARC (M1).
+    - dnsName: "_smtp._tls.${DOMAIN}"
+      recordType: TXT
+      recordTTL: 300
+      targets:
+        - "v=TLSRPTv1; rua=mailto:postmaster@${DOMAIN}"

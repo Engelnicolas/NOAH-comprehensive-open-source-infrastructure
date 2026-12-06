@@ -29,3 +29,33 @@ spec:
   tls:
     - secretName: mail-web-tls
       hosts: ["mail.${DOMAIN}"]
+---
+# MTA-STS policy (RFC 8461, DESIGN.md M5). Sending servers fetch it from
+# https://mta-sts.${DOMAIN}/.well-known/mta-sts.txt; Stalwart generates it
+# from its own configuration (mode, MX list). Its own Ingress and TLS secret:
+# only that one path is exposed on this host, never the admin interface, and
+# the mail-web-tls certificate is left as it is. The `_mta-sts` id in
+# dns-records.yaml must change whenever the served policy does.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stalwart-mta-sts
+  namespace: stalwart
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "mta-sts.${DOMAIN}"
+      http:
+        paths:
+          - path: /.well-known/mta-sts.txt
+            pathType: Exact
+            backend:
+              service:
+                name: stalwart
+                port:
+                  name: http
+  tls:
+    - secretName: mta-sts-tls
+      hosts: ["mta-sts.${DOMAIN}"]

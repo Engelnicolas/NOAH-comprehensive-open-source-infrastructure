@@ -318,6 +318,13 @@ filter. Once a message to Gmail and to Outlook shows `spf=pass`, `dkim=pass` and
 failures, set `p=quarantine` in `gitops/apps-extra/stalwart/dns-records.yaml` in a
 separate commit (`docs/DESIGN.md` M2).
 
+**MTA-STS and TLS reports.** Stalwart generates the MTA-STS policy (`mode: testing`)
+and serves it at `https://mta-sts.<domain>/.well-known/mta-sts.txt`; the `_mta-sts`
+record announces it, and `_smtp._tls` sends TLS failure reports to `postmaster@`.
+When the policy changes (mode, MX), change the `id` of the `_mta-sts` record in
+`dns-records.yaml` in the same commit, or senders keep the cached policy for `max_age`.
+Move to `enforce` only after the reports show no TLS failure (`docs/DESIGN.md` M5).
+
 **Changing the configuration.** Stalwart's settings live in its datastore and
 are applied by the `stalwart-config` Job from the plan in
 `gitops/apps-extra/stalwart/apply-plan-configmap.yaml`. Flux re-creates that Job
