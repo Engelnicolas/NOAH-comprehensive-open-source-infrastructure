@@ -54,7 +54,9 @@ spec:
         - ports:
             - port: "9000"
               protocol: TCP
-    # Flow 5 - the forward-auth proxy only ever reaches the outpost.
+    # Flow 5 - the forward-auth proxy. L4 only (DESIGN.md deviation 9): the
+    # former path rule had Envoy, on the host, open the connection, and the
+    # host firewall took Authentik's SYN-ACK for a new inbound flow.
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
@@ -63,9 +65,6 @@ spec:
         - ports:
             - port: "9000"
               protocol: TCP
-          rules:
-            http:
-              - path: "/outpost.goauthentik.io/.*"
   egress:
     # The worker manages the embedded outpost through the Kubernetes API.
     - toEntities:

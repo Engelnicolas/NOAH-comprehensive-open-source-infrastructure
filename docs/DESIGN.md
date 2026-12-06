@@ -84,7 +84,7 @@ the baseline runs in **audit mode**.
 |---|---|---|
 | **N1** | The GUI is `cilium.<domain>` (Hubble UI), behind Authentik forward-auth | One entry point, named after the product |
 | **N2** | Cluster-wide default-deny plus explicit allows per namespace, L7 where it matters | Enforcement and L7 visibility are the same mechanism |
-| **N3** | Empty L7 HTTP match on ingress-to-app flows; the forward-auth chain restricted to `/outpost.goauthentik.io/` | Visibility without coupling to app paths. **Amended**: see deviation 2 below |
+| **N3** | Empty L7 HTTP match on ingress-to-app flows; the forward-auth chain restricted to `/outpost.goauthentik.io/` | Visibility without coupling to app paths. **Withdrawn** while the host firewall is on: no HTTP rule remains (deviations 2, 8 and 9); DNS rules stay |
 | **N4** | Egress to `world` first, then `toFQDNs`, never in the same step as enforce | One failure mode at a time |
 | **N5** | The baseline is its own Flux Kustomization, `network-policies`, applied last | A premature default-deny cuts Flux itself |
 | **N6** | Policies target the **pod** port, never the Service port | A Service port gives an inert allow, i.e. a silent drop in enforce |
@@ -237,6 +237,13 @@ deployment of the network baseline.
 8. **No L7 rule in front of Headlamp either** (6 December 2026). Deviation 2 again:
    behind Envoy, Headlamp built an `http://` OIDC `redirect_uri` and Authentik answered
    `redirect_uri_no_match`. The nginx-ingress to Headlamp flow is L4.
+9. **No HTTP rule at all while the host firewall is on** (6 December 2026). On an HTTP
+   flow, Envoy runs on the host and opens the connection to the pod; the host firewall
+   took the pod's SYN-ACK for a new inbound flow (`action audit`, `match none`), so
+   enforce would have cut the Cilium GUI sign-in. Flows 3, 4 and 5 (Hubble UI and the
+   forward-auth chain) are L4. The `/outpost.goauthentik.io/` restriction now rests on
+   nginx-ingress routing only that prefix to the proxy. DNS rules (agent proxy) produced
+   no such verdict and stay.
 
 ---
 
@@ -244,13 +251,15 @@ deployment of the network baseline.
 
 - **Baseline**: phase 3 (enforce, `policyAuditMode: false`) after a 24-48 h audit, then
   phase 5 (`toFQDNs`).
-- **Cilium host firewall**, enabled in audit and **not yet observed on a cluster**. Check
-  first, in this order: **QH9** (does `default-deny-all`, empty selector, select the host
-  endpoint? if so the node closes at activation), **QH1** (does the global audit mode
-  cover the host endpoint? if not, host policies enforce at once), **QH3** (is Garage NAT
-  traffic through the compute node evaluated?), **QH13** (is host-to-pod traffic still
-  allowed implicitly?), then QH2, QH4-QH8, QH10-QH12 (`../Specs/cilium-host-firewall.md`
-  §9). Keep the provider console open during the first activation.
+- **Cilium host firewall**, observed in audit on AWS on 6 December 2026: **QH9** no,
+  `default-deny-all` does not select the host (the host endpoint is `audit-ingress`, not
+  `audit-both`); **QH1** yes, the global audit mode covers it; **QH3** no, Garage NAT
+  traffic produced no verdict and still reaches the Internet; **QH5** pods reach 6443 as
+  cluster identities, allowed at L4; **QH13** kubelet probes produced no audit verdict.
+  The only audited flows were Envoy's, fixed by deviation 9. Still open: QH2, QH4,
+  QH6-QH8, QH10-QH12 (`../Specs/cilium-host-firewall.md` §9). Enforce (F8) comes after
+  baseline phase 3, console open, with an outside HTTP probe measuring the agent
+  restart (QH11).
 - **Mail**: QM1 (aliases on OIDC accounts), QM2 (spam filter on role addresses), then
   acceptance AM1-AM5 once outbound port 25 and the PTR are in place.
 - **Host firewall hypotheses**: **Q3** pods reach the host via `cilium_host`,

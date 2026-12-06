@@ -345,6 +345,17 @@ class TestHostFirewall:
                                  'time-exceeded', 'parameter-problem'):
                         assert name in nft_text, name
 
+    def test_no_http_rule_while_the_host_firewall_is_on(self, helmrelease):
+        """DESIGN.md deviation 9: an HTTP rule has Envoy, on the host, open the
+        connection to the pod, and the host firewall takes the SYN-ACK for a
+        new inbound flow. In enforce that flow is dropped."""
+        if not helmrelease['spec']['values'].get('hostFirewall', {}).get('enabled'):
+            pytest.skip('host firewall off')
+        for policy in _all_policies():
+            for _, rule in _rules(policy):
+                for tp in rule.get('toPorts', []):
+                    assert 'http' not in tp.get('rules', {}), policy['metadata']['name']
+
     def test_tf6_audit_mode_still_committed(self, helmrelease):
         assert helmrelease['spec']['values']['policyAuditMode'] is True
 

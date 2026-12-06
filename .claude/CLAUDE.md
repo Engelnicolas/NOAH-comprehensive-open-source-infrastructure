@@ -205,8 +205,9 @@ When you bump a version, update the table in the main README too.
   in an earlier stage, closes everything it does not open (TF10). Anything it opens must
   also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy
   is toggled by `setup gitops [--without-stalwart]` in `network-policies/kustomization.yaml`
-  as well as `apps-extra/`. QH9, QH1, QH3, QH13 are unverified: check them, console
-  open, the first time a cluster runs it.
+  as well as `apps-extra/`. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
+  (6 December 2026, DESIGN.md open items). No HTTP rule in any policy while it is on: Envoy
+  runs on the host, and the host firewall drops the pod's reply (deviation 9).
 - **Topology C** (machine behind a router): the public address must be fixed, the router
   forwards 80/443 (and mail), and the host usually cannot reach its own public address;
   the hairpin workarounds (CoreDNS rewrite, `/etc/hosts`, local probes) stay on every target.

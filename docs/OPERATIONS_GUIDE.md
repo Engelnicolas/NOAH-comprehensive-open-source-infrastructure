@@ -399,8 +399,10 @@ per legitimate flow (Cilium policies). It is reconciled by its own Flux Kustomiz
 land. Stalwart's policies ship with `gitops/apps-extra/stalwart/` instead, so they exist
 only when Stalwart does.
 
-The same policies give Hubble its layer-7 view: HTTP and DNS flows appear in the Cilium
-GUI (`https://cilium.<domain>`) because the allows route them through Cilium's proxies.
+The same policies give Hubble its layer-7 view of DNS: DNS flows appear in the Cilium GUI
+(`https://cilium.<domain>`) because the allows route them through Cilium's DNS proxy.
+HTTP flows are seen at L4 only: no HTTP rule remains while the host firewall is on
+(`docs/DESIGN.md` deviation 9).
 
 ### Audit first, enforce later
 
@@ -538,8 +540,8 @@ kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
   cilium-dbg monitor -t policy-verdict --related-to "$HOST_EP"
 ```
 
-**First activation, unverified.** Nobody has yet watched this configuration on a cluster.
-Keep the provider console open and check, in this order: the host endpoint shows
+**First activation.** Observed once in audit on AWS (6 December 2026, `docs/DESIGN.md`
+open items); still keep the provider console open on a new target and check, in this order: the host endpoint shows
 `Disabled (Audit)` (QH1); SSH and the API still answer from a new session (QH9: the
 cluster-wide `default-deny-all` must not select the host); the Garage nodes still reach
 the Internet through the compute node (QH3); pods stay `Ready` (QH13, kubelet probes).

@@ -54,7 +54,9 @@ spec:
     matchLabels:
       k8s-app: hubble-ui
   ingress:
-    # Flow 3 - pod port 8081 (the Service port is 80).
+    # Flow 3 - pod port 8081 (the Service port is 80). L4 only: an L7 rule
+    # has Envoy, on the host, open the connection, and the host firewall
+    # takes the pod's SYN-ACK for a new inbound flow (DESIGN.md deviation 9).
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
@@ -62,9 +64,6 @@ spec:
         - ports:
             - port: "8081"
               protocol: TCP
-          rules:
-            http:
-              - {}
   egress:
     # Flow 20.
     - toEndpoints:
@@ -121,8 +120,10 @@ spec:
     matchLabels:
       app: cilium-auth-proxy
   ingress:
-    # Flow 4 - pod port 8080 (the Service port is 80). Restricted to the
-    # outpost prefix, which the forward-auth design imposes.
+    # Flow 4 - pod port 8080 (the Service port is 80). L4 only, like flow 3
+    # (DESIGN.md deviation 9). The proxy forwards every path; what keeps it to
+    # /outpost.goauthentik.io/ is nginx-ingress, which only routes that
+    # prefix here (auth-url, cilium-outpost Ingress).
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
@@ -130,11 +131,8 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-          rules:
-            http:
-              - path: "/outpost.goauthentik.io/.*"
   egress:
-    # Flow 5 - the path restriction is enforced on the Authentik side.
+    # Flow 5.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: authentik
