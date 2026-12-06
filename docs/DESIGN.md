@@ -115,6 +115,7 @@ validated yet**.
 | **H7** | Cloudflare and GitHub remain required | D10 and D19 deferred |
 | **H8** | `cluster preflight` checks the contract before any bootstrap | Refusing at the start is cheaper than failing half-way |
 | **H9** | Ubuntu Server 24.04 LTS only | The roles are `apt`-only |
+| **H10** | sshd hardened by role `common` on every target, through the drop-in `10-noah-hardening.conf`: no password, no root login, no agent forwarding, TCP forwarding `local` only; effective values checked with `sshd -T`. Not on the Garage nodes, which do not run `common` | Nothing set sshd before: the defaults of an OVHcloud image or a hand installation are unknown. A forwarded agent would give root on the compute node the operator's keys (condition 3); `local` keeps the `ssh -W` jump to Garage (deviation 6) |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
 AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).

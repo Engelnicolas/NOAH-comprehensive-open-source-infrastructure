@@ -198,6 +198,10 @@ step 5.
 | C11 | Nothing listening on 80, 443 or 6443; no K3s, no Docker | blocking |
 | C12 | Clock synchronised (NTP) | blocking |
 
+C5 is a requirement, not a starting point: the bootstrap hardens sshd on every target
+(DESIGN.md H10) and from then on refuses passwords, root logins and agent forwarding.
+Bootstrap as the sudo user, never as `root`, or the role stops before changing anything.
+
 ```bash
 python3 noah.py cluster preflight --node <address> --node-ip <public address> [--ssh-user ubuntu]
 ```
