@@ -181,6 +181,18 @@ class TestAllowRules:
                     for tp in rule.get('toPorts', []):
                         assert 'http' not in tp.get('rules', {}), policy['metadata']['name']
 
+    def test_no_http_rule_in_front_of_oidc_url_builders(self):
+        """DESIGN.md deviations 2 and 8: Envoy overwrites X-Forwarded-Proto, so
+        a backend deriving OIDC URLs from it advertises or redirects to http://."""
+        for policy in _all_policies():
+            if policy['metadata'].get('namespace') not in {'authentik', 'headlamp'}:
+                continue
+            for rule in policy['spec'].get('ingress', []):
+                sources = [s.get('matchLabels', {}) for s in rule.get('fromEndpoints', [])]
+                if {'k8s:io.kubernetes.pod.namespace': 'nginx-ingress'} in sources:
+                    for tp in rule.get('toPorts', []):
+                        assert 'http' not in tp.get('rules', {}), policy['metadata']['name']
+
 
 class TestStalwartRelay:
     def test_unauthenticated_relay_is_open_to_exactly_two_senders(self):

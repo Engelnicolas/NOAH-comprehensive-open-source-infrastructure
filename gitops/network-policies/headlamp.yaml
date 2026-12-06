@@ -8,7 +8,10 @@ spec:
   description: "headlamp - web in, OIDC through the ingress and API out"
   endpointSelector: {}
   ingress:
-    # Flow 7 - pod port 4466 (the Service port is 80).
+    # Flow 7 - pod port 4466 (the Service port is 80). L4 only: an L7 rule
+    # here routes the traffic through Envoy, which overwrites
+    # X-Forwarded-Proto with "http", so Headlamp sends an http:// OIDC
+    # redirect_uri that Authentik rejects (redirect_uri_no_match).
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
@@ -16,9 +19,6 @@ spec:
         - ports:
             - port: "4466"
               protocol: TCP
-          rules:
-            http:
-              - {}
   egress:
     # Flow 8 - server-side OIDC: CoreDNS rewrites auth.<domain> to the
     # ingress controller.

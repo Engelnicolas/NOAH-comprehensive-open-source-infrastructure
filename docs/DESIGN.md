@@ -232,6 +232,9 @@ deployment of the network baseline.
 7. **A `garage deploy` replay with no staged layout change is a no-op** (6 December
    2026). Under `pipefail`, the empty `grep` for the layout version exited the task
    before its "no staged layout change" branch; the pipeline now ends in `|| true`.
+8. **No L7 rule in front of Headlamp either** (6 December 2026). Deviation 2 again:
+   behind Envoy, Headlamp built an `http://` OIDC `redirect_uri` and Authentik answered
+   `redirect_uri_no_match`. The nginx-ingress to Headlamp flow is L4.
 
 ---
 
