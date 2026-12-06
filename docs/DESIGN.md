@@ -225,6 +225,13 @@ deployment of the network baseline.
 5. **Host contract C4 (disk) is advisory**: the validated AWS target runs on 40 GB, and
    virtual disks misreport their type. A blocking requirement that cannot be verified
    fails the preflight.
+6. **The jump to the Garage nodes is a `ProxyCommand`** (6 December 2026). With
+   `ProxyJump`, `StrictHostKeyChecking=accept-new` never reached the hop, so the first
+   `garage deploy` after an apply refused the new Elastic IP's host key ("Connection
+   closed by UNKNOWN port 65535"). The hop still holds no key (condition 3, G20).
+7. **A `garage deploy` replay with no staged layout change is a no-op** (6 December
+   2026). Under `pipefail`, the empty `grep` for the layout version exited the task
+   before its "no staged layout change" branch; the pipeline now ends in `|| true`.
 
 ---
 

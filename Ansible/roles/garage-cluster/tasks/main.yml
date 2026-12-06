@@ -95,7 +95,7 @@
     set -euo pipefail
     version=$({{ garage_binary_path }} layout show \
       | grep -oE 'layout apply --version[[:space:]]+[0-9]+' \
-      | grep -oE '[0-9]+$' | tail -1)
+      | grep -oE '[0-9]+$' | tail -1 || true)
     if [ -z "${version}" ]; then
       echo "NOAH: no staged layout change"
       exit 0
