@@ -33,6 +33,35 @@
     quiet: true
   when: not (garage_allow_hwe_kernel | bool)
 
+# The pin, on AWS. 26.04 has no `linux-aws-lts-26.04`; it publishes one
+# metapackage per kernel series instead (`linux-aws-7.0`), which follows the
+# security updates of that series and never moves to the next one. Install
+# it first, so the running kernel keeps a metapackage depending on it, then
+# remove the rolling ones: nothing is left that can pull the HWE series in,
+# unattended upgrades included. Removing a metapackage removes no kernel.
+# Off AWS the GA `linux-generic` does not roll; the guard below suffices.
+- name: Track the GA kernel series on AWS
+  apt:
+    name: "linux-aws-{{ garage_ga_kernel_series[ansible_distribution_version] }}"
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+  when:
+    - not (garage_allow_hwe_kernel | bool)
+    - ansible_kernel is search('-aws$')
+
+- name: Remove the rolling AWS kernel metapackages
+  apt:
+    name:
+      - linux-aws
+      - linux-image-aws
+      - linux-headers-aws
+      - linux-tools-aws
+    state: absent
+  when:
+    - not (garage_allow_hwe_kernel | bool)
+    - ansible_kernel is search('-aws$')
+
 - name: Refuse a kernel outside the GA series
   assert:
     that:
@@ -44,8 +73,10 @@
       cloud kernel that has moved to the HWE series. A kernel upgrade running
       ahead of OpenZFS support makes the POOL UNREACHABLE AT THE NEXT REBOOT:
       the failure is not degraded service, it is data that will not mount.
-      Boot a GA kernel on the Garage nodes (§5.1, §18) before continuing, or
-      set garage_allow_hwe_kernel=true if the pairing has genuinely been
+      Boot a GA kernel on the Garage nodes (§5.1, §18) before continuing: on
+      AWS the GA series is now installed, but GRUB boots the newest kernel,
+      so remove the newer linux-image package and reboot. Or set
+      garage_allow_hwe_kernel=true if the pairing has genuinely been
       verified.
     quiet: true
   when: not (garage_allow_hwe_kernel | bool)

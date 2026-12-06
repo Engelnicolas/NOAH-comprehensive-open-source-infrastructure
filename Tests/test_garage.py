@@ -831,6 +831,29 @@ class TestAnsibleAssets:
                       for guard in guards for cond in guard["assert"]["that"])
         assert verdict is ok
 
+    def test_aws_kernel_pinned_to_the_ga_series_before_the_guard(self):
+        """H11 — on AWS the series metapackage is installed BEFORE the rolling
+        ones are removed (the running kernel always keeps one depending on
+        it), both after the release check, both before the series guard."""
+        tasks = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text())
+        names = [t.get("name", "") for t in tasks]
+        known = names.index("Refuse a release whose GA kernel series is not known")
+        track = names.index("Track the GA kernel series on AWS")
+        remove = names.index("Remove the rolling AWS kernel metapackages")
+        guard = names.index("Refuse a kernel outside the GA series")
+        assert known < track < remove < guard
+
+        assert tasks[track]["apt"]["name"] == (
+            "linux-aws-{{ garage_ga_kernel_series[ansible_distribution_version] }}")
+        assert tasks[track]["apt"]["state"] == "present"
+        assert tasks[remove]["apt"]["state"] == "absent"
+        assert {"linux-aws", "linux-image-aws"} <= set(tasks[remove]["apt"]["name"])
+        assert not tasks[remove]["apt"].get("autoremove")
+        for task in (tasks[track], tasks[remove]):
+            assert "ansible_kernel is search('-aws$')" in task["when"]
+            assert "not (garage_allow_hwe_kernel | bool)" in task["when"]
+
     def test_kernel_guard_refuses_an_unlisted_release(self):
         defaults = yaml.safe_load(
             (REPO_ROOT / "Ansible/roles/garage-zfs/defaults/main.yml").read_text())
