@@ -71,7 +71,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 |---|---|---|
 | **K3s** | Kubernetes, embedded etcd | v1.30.5+k3s1 |
 | **Cilium** | eBPF CNI, Hubble network observability, host firewall (audit) | chart 1.20.x (`>=1.20.4 <1.21.0`, bounded while the host firewall is on) |
-| **FluxCD** | GitOps reconciliation | v2.10.0 |
+| **FluxCD** | GitOps reconciliation | v2.10.1 |
 | **ingress-nginx** | L7 ingress on the node's :80/:443 (`hostPort`) | chart ≥ 4.15.1 |
 | **cert-manager** | Let's Encrypt certificates | chart ≥ 1.21.3 |
 | **external-dns** | Cloudflare DNS records | chart ≥ 1.23.0 |
