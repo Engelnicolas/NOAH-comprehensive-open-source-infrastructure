@@ -204,7 +204,7 @@ T1-T7 exist twice, in two numbering spaces: the file that cites them tells which
 | V4, V5, V7 | CNPG/Barman on Garage; Nextcloud latency on remote objects; 2-of-3 quorum | Open (later lots) |
 | V8 | OpenTofu `ovh/ovh` provider attaches a data volume | Open (`Scaleway-OVH.md`) |
 | V9, V10 | ZFS pool survives a Spot stop/start; persistent Spot restarts in practice | Open |
-| V11 | `tofu destroy` cancels the persistent Spot request | **Lifted**: provider ≥ 5.86.0; confirmed in practice on 5 December 2026 (no open request after destroy) |
+| V11 | `tofu destroy` cancels the persistent Spot request | **Lifted**: provider ≥ 5.86.0; confirmed in practice on 5 December 2026 (no open request after destroy). Only for instances still in the state: see deviation 10 |
 
 ---
 
@@ -244,6 +244,12 @@ deployment of the network baseline.
    forward-auth chain) are L4. The `/outpost.goauthentik.io/` restriction now rests on
    nginx-ingress routing only that prefix to the proxy. DNS rules (agent proxy) produced
    no such verdict and stay.
+10. **Destroy through OpenTofu only** (6 December 2026). The instances were terminated
+    from the console before `garage infra destroy`; at refresh OpenTofu dropped them from
+    its state, never cancelled their persistent Spot requests, and AWS relaunched all
+    three within two minutes. They were cancelled by hand. `garage infra destroy` also
+    gained `--auto-approve`: without a terminal its own confirmation and OpenTofu's
+    cannot both read stdin, and the destroy failed with `error asking for approval: EOF`.
 
 ---
 

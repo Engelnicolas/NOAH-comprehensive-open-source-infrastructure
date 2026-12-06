@@ -1007,6 +1007,35 @@ class TestInfraAws:
 # Integration — needs real machines or a real tofu (§9, T9/T10/T13/T14)
 # ---------------------------------------------------------------------------
 
+class TestInfraDestroyCli:
+    """DESIGN.md deviation 10: without a terminal, the command's confirmation
+    and OpenTofu's cannot both read stdin."""
+
+    def _invoke(self, *extra):
+        from unittest.mock import patch
+        from click.testing import CliRunner
+        import noah
+        with patch.object(noah, "_tofu", return_value=0) as tofu:
+            result = CliRunner().invoke(
+                noah.cli, ["garage", "infra", "destroy", "--operator-cidr", "203.0.113.7/32", *extra],
+                input="")
+        return result, tofu
+
+    def test_auto_approve_skips_both_confirmations(self):
+        result, tofu = self._invoke("--auto-approve")
+        assert result.exit_code == 0, result.output
+        assert "Destroy every machine" not in result.output
+        (subcommand, target, args), _ = tofu.call_args
+        assert subcommand == ["destroy"] and target == "aws"
+        assert "-auto-approve" in args
+
+    def test_without_it_the_command_asks_and_aborts_on_no(self):
+        result, tofu = self._invoke()
+        assert "Destroy every machine" in result.output
+        assert result.exit_code != 0
+        tofu.assert_not_called()
+
+
 @pytest.mark.integration
 class TestRealCluster:
     """T9, T10, T13 and T14 are not runnable here and are not faked.
