@@ -98,7 +98,7 @@ from Scripts.security.rotate_cli import register_rotate_command  # type: ignore
 from Scripts.security.security_manager import NoahSecurityManager as SecretManager
 from Scripts.utils.config_loader import ConfigLoader
 
-VERSION = "0.1.0"
+VERSION = "0.9.0"
 DEFAULT_DOMAIN = os.environ.get('NOAH_DOMAIN', '')
 
 
