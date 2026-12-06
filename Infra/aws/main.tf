@@ -107,7 +107,7 @@ data "aws_ami" "ubuntu" {
     # OpenZFS support makes the pool unreachable at the next reboot (§5.1,
     # §18). The AMI only sets the starting point; the pin itself is held by
     # the garage-zfs role.
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-resolute-26.04-amd64-server-*"]
   }
 
   filter {

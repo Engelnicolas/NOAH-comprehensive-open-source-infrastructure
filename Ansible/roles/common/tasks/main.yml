@@ -1,6 +1,6 @@
 ---
 # NOAH role: common
-# OS-level prerequisites for K3s nodes (Ubuntu 22.04+ assumed).
+# OS-level prerequisites for K3s nodes (Ubuntu Server 26.04 LTS, DESIGN.md H9).
 
 - name: Refresh apt cache
   apt:

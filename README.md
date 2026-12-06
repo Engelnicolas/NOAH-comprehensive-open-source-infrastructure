@@ -163,7 +163,7 @@ to the outside world from AWS needs AWS to lift its outbound port 25 block; see
 | Disk | 1 × NVMe 250 GB | 2 × NVMe 500 GB, mirrored |
 | Network | 1 GbE | 2.5 GbE or better |
 
-- **Nodes:** Ubuntu Server 24.04 LTS is the reference. The Ansible roles install packages
+- **Nodes:** Ubuntu Server 26.04 LTS is the reference. The Ansible roles install packages
   with `apt` only, so Debian-family systems; RHEL-family nodes are not supported. Kernel
   5.10 or newer for Cilium's eBPF datapath, NVMe or SSD for
   `/var/lib/rancher/k3s`. Garage nodes: 2 vCPU, 4 GB, one data disk (two, mirrored, in

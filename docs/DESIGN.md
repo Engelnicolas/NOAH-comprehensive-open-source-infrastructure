@@ -114,7 +114,7 @@ validated yet**.
 | **H6** | Hairpin workarounds stay unconditional (CoreDNS rewrite, `/etc/hosts`, local probes) | Needed behind NAT, harmless elsewhere; one path to test |
 | **H7** | Cloudflare and GitHub remain required | D10 and D19 deferred |
 | **H8** | `cluster preflight` checks the contract before any bootstrap | Refusing at the start is cheaper than failing half-way |
-| **H9** | Ubuntu Server 24.04 LTS only | The roles are `apt`-only |
+| **H9** | Ubuntu Server 26.04 LTS only (24.04 until 6 December 2026); one version, never two | The roles are `apt`-only and one version is one path to test. 26.04: support to 2031 instead of 2029, kernel 7.0 GA, OpenZFS 2.4 |
 | **H10** | sshd hardened by role `common` on every target, through the drop-in `10-noah-hardening.conf`: no password, no root login, no agent forwarding, TCP forwarding `local` only; effective values checked with `sshd -T`. Not on the Garage nodes, which do not run `common` | Nothing set sshd before: the defaults of an OVHcloud image or a hand installation are unknown. A forwarded agent would give root on the compute node the operator's keys (condition 3); `local` keeps the `ssh -W` jump to Garage (deviation 6) |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
@@ -276,6 +276,13 @@ deployment of the network baseline.
 - **OVHcloud facts** to check on a first instance: address on the interface (Q1), project
   security group (Q2), outbound port 25 and reverse DNS (Q4), metadata service content
   (Q5), local disk size (Q6), default `ubuntu` user with passwordless sudo (Q7).
+- **Ubuntu 26.04 (H9), never deployed.** The first AWS run checks: K3s v1.30.5 (its
+  bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
+  removed v1; Cilium below 1.21 on kernel 7.0; the apt package list of `common`
+  (`ebtables` unverified); OpenZFS 2.4 on the Garage nodes. Cloud images are built for
+  x86-64-v3 (`m6a`, `t3a` qualify). `sudo` is `sudo-rs`: Ansible's known prompt bug needs
+  a password, and C5 requires none. Instances already running keep 24.04
+  (`ignore_changes = [ami]` in `spot.tf`): only a destroy and apply moves them.
 - **Field trials** V1-V5, V7-V10.
 - **Known issue**: `garage infra destroy` cannot be driven non-interactively (its prompt
   consumes standard input before OpenTofu asks).
