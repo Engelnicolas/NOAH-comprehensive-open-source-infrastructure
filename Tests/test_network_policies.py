@@ -263,6 +263,9 @@ class TestCiliumHelmRelease:
             (REPO_ROOT / 'gitops/apps/cilium-auth/cilium-ingress.yaml').read_text())
         assert ingress['spec']['rules'][0]['host'] == 'cilium.${DOMAIN}'
         assert 'nginx.ingress.kubernetes.io/auth-url' in ingress['metadata']['annotations']
+        # A cached page loops on redirected API calls instead of signing in.
+        snippet = ingress['metadata']['annotations']['nginx.ingress.kubernetes.io/configuration-snippet']
+        assert """more_set_headers -t 'text/html' \"Cache-Control: no-store\";""" in snippet
         # The backend stays the chart-managed Service: only the exposure is renamed.
         backend = ingress['spec']['rules'][0]['http']['paths'][0]['backend']['service']
         assert backend['name'] == 'hubble-ui'
