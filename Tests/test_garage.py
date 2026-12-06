@@ -798,6 +798,68 @@ class TestAnsibleAssets:
         assert "/dev/disk/by-id/" in role
         assert "nvme1n1" in role   # the trap is named, so it is not re-invented
 
+    def test_kernel_guard_checks_the_series_before_zfs(self):
+        """H11 — the guard compares the kernel series with the release's GA
+        series; `uname -r` of an HWE kernel never contains "hwe"."""
+        tasks = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text())
+        names = [t.get("name", "") for t in tasks]
+        series = names.index("Refuse a kernel outside the GA series")
+        assert names.index("Refuse a release whose GA kernel series is not known") < series
+        assert series < names.index("Install ZFS")
+        assert "-hwe-" not in yaml.safe_dump(tasks[series]["assert"]["that"])
+
+    @pytest.mark.parametrize("release, kernel, ok", [
+        ("26.04", "7.0.0-1009-aws", True),      # rolling linux-aws, still GA
+        ("26.04", "7.0.0-15-generic", True),
+        ("26.04", "7.2.0-1003-aws", False),     # rolling linux-aws after the roll
+        ("26.04", "7.2.0-15-generic", False),   # linux-generic-hwe-26.04
+        ("26.04", "7.10.0-1-aws", False),       # not a prefix match on "7.1"
+    ])
+    def test_kernel_guard_tells_ga_from_hwe(self, release, kernel, ok):
+        import jinja2
+        tasks = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text())
+        defaults = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/defaults/main.yml").read_text())
+        guards = [t for t in tasks if t.get("name", "").startswith("Refuse a ")
+                  and "assert" in t]
+        env = jinja2.Environment()
+        facts = {"ansible_distribution_version": release, "ansible_kernel": kernel,
+                 "garage_ga_kernel_series": defaults["garage_ga_kernel_series"]}
+        verdict = all(env.compile_expression(cond)(**facts)
+                      for guard in guards for cond in guard["assert"]["that"])
+        assert verdict is ok
+
+    def test_aws_kernel_pinned_to_the_ga_series_before_the_guard(self):
+        """H11 — on AWS the series metapackage is installed BEFORE the rolling
+        ones are removed (the running kernel always keeps one depending on
+        it), both after the release check, both before the series guard."""
+        tasks = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text())
+        names = [t.get("name", "") for t in tasks]
+        known = names.index("Refuse a release whose GA kernel series is not known")
+        track = names.index("Track the GA kernel series on AWS")
+        remove = names.index("Remove the rolling AWS kernel metapackages")
+        guard = names.index("Refuse a kernel outside the GA series")
+        assert known < track < remove < guard
+
+        assert tasks[track]["apt"]["name"] == (
+            "linux-aws-{{ garage_ga_kernel_series[ansible_distribution_version] }}")
+        assert tasks[track]["apt"]["state"] == "present"
+        assert tasks[remove]["apt"]["state"] == "absent"
+        assert {"linux-aws", "linux-image-aws"} <= set(tasks[remove]["apt"]["name"])
+        assert not tasks[remove]["apt"].get("autoremove")
+        for task in (tasks[track], tasks[remove]):
+            assert "ansible_kernel is search('-aws$')" in task["when"]
+            assert "not (garage_allow_hwe_kernel | bool)" in task["when"]
+
+    def test_kernel_guard_refuses_an_unlisted_release(self):
+        defaults = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/defaults/main.yml").read_text())
+        assert "24.04" not in defaults["garage_ga_kernel_series"]
+        assert defaults["garage_allow_hwe_kernel"] is False
+
     def test_nat_role_refuses_ebpf_masquerading(self):
         """N9 — the dependency of G19 that lives in another decision register
         and is the easiest to break."""

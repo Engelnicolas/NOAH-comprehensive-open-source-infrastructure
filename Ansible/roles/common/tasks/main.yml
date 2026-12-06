@@ -1,6 +1,6 @@
 ---
 # NOAH role: common
-# OS-level prerequisites for K3s nodes (Ubuntu 22.04+ assumed).
+# OS-level prerequisites for K3s nodes (Ubuntu Server 26.04 LTS, DESIGN.md H9).
 
 - name: Refresh apt cache
   apt:
@@ -62,3 +62,78 @@
 - name: Set timezone to UTC (consistent etcd timestamps)
   timezone:
     name: UTC
+
+# ---------------------------------------------------------------------------
+# sshd hardening (DESIGN.md H10)
+# ---------------------------------------------------------------------------
+# A drop-in, not an edit of sshd_config. sshd keeps the FIRST value it reads
+# for a keyword, and Ubuntu includes sshd_config.d/*.conf in lexical order at
+# the top of sshd_config: the 10- prefix wins over 50-cloudimg-settings.conf
+# and any later file. The effective values are checked with `sshd -T` below,
+# so a drop-in that loses to another file fails the bootstrap instead of
+# passing in silence.
+
+- name: Refuse to disable root login while connected as root
+  assert:
+    that:
+      - ansible_user | default('') != 'root'
+    fail_msg: >-
+      Ansible connects as root, and this role sets PermitRootLogin no: the
+      next connection would be refused. Connect as a user with passwordless
+      sudo (host contract C5), for example `--ssh-user ubuntu`.
+    quiet: true
+
+- name: Install the sshd hardening drop-in
+  copy:
+    dest: /etc/ssh/sshd_config.d/10-noah-hardening.conf
+    mode: '0644'
+    validate: /usr/sbin/sshd -t -f %s
+    content: |
+      # Managed by NOAH — Ansible role common (DESIGN.md H10).
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitEmptyPasswords no
+      PermitRootLogin no
+      MaxAuthTries 3
+      LoginGraceTime 30
+      X11Forwarding no
+      # An agent forwarded to the compute node would let root there use the
+      # operator's keys, including the Garage administration key: condition 3
+      # (the node never holds access to the Garage nodes) forbids it.
+      AllowAgentForwarding no
+      # NOT `no`: the jump to the Garage nodes is `ssh -W`, a local
+      # (direct-tcpip) forward through this node (G20, deviation 6). `local`
+      # keeps it and refuses remote forwards (-R) that would expose a port.
+      AllowTcpForwarding local
+  register: sshd_hardening
+
+- name: Check the whole sshd configuration before reloading
+  command: /usr/sbin/sshd -t
+  changed_when: false
+  when: sshd_hardening is changed
+
+# Reload, not restart: the running session is kept either way.
+- name: Reload sshd
+  systemd:
+    name: ssh
+    state: reloaded
+  when: sshd_hardening is changed
+
+- name: Read the effective sshd configuration
+  command: /usr/sbin/sshd -T
+  register: sshd_effective
+  changed_when: false
+
+- name: Fail when the hardening is not in force
+  assert:
+    that:
+      - "'passwordauthentication no' in sshd_effective.stdout_lines"
+      - "'kbdinteractiveauthentication no' in sshd_effective.stdout_lines"
+      - "'permitrootlogin no' in sshd_effective.stdout_lines"
+      - "'allowagentforwarding no' in sshd_effective.stdout_lines"
+      - "'allowtcpforwarding local' in sshd_effective.stdout_lines"
+    fail_msg: >-
+      /etc/ssh/sshd_config.d/10-noah-hardening.conf is installed but sshd
+      does not apply it: an earlier file or a line before the Include in
+      /etc/ssh/sshd_config sets the same keyword first.
+    quiet: true

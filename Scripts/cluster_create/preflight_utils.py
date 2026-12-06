@@ -149,9 +149,9 @@ def check_os(s: dict) -> Check:
     if not distro or not arch:
         return Check("C1", "System", UNKNOWN, "os-release or uname unreadable", True)
     seen = f"{distro} {version} {arch}"
-    if distro == "ubuntu" and version == "24.04" and arch == "x86_64":
+    if distro == "ubuntu" and version == "26.04" and arch == "x86_64":
         return Check("C1", "System", OK, seen, True)
-    return Check("C1", "System", FAIL, f"{seen}; required: ubuntu 24.04 x86_64", True)
+    return Check("C1", "System", FAIL, f"{seen}; required: ubuntu 26.04 x86_64", True)
 
 
 def check_kernel(s: dict) -> Check:

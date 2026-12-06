@@ -14,13 +14,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 COMPLIANT = """\
 ### os
-PRETTY_NAME="Ubuntu 24.04.1 LTS"
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
 ID=ubuntu
-VERSION_ID="24.04"
+VERSION_ID="26.04"
 ### arch
 x86_64
 ### kernel
-6.8.0-49-generic
+7.0.0-15-generic
 ### cores
 8
 ### meminfo
@@ -109,6 +109,7 @@ def test_topology_b_or_c_behind_nat():
 
 @pytest.mark.parametrize("check, replace, expected", [
     (pf.check_os, {"os": ["ID=debian", 'VERSION_ID="12"']}, pf.FAIL),
+    (pf.check_os, {"os": ["ID=ubuntu", 'VERSION_ID="24.04"']}, pf.FAIL),
     (pf.check_os, {"arch": ["aarch64"]}, pf.FAIL),
     (pf.check_kernel, {"kernel": ["5.4.0-150-generic"]}, pf.FAIL),
     (pf.check_resources, {"meminfo": ["MemTotal: 8000000 kB"]}, pf.FAIL),

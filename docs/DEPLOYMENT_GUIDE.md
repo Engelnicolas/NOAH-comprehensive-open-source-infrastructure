@@ -60,7 +60,7 @@ administration key (see [Secrets](OPERATIONS_GUIDE.md#secrets)).
 | RAM | **16 GB** | **32 GB** |
 | Disk | 250 GB NVMe | 2 × 500 GB NVMe, mirrored |
 
-- Ubuntu Server 24.04 LTS is the reference. The Ansible roles use `apt` only, so the
+- Ubuntu Server 26.04 LTS is the reference. The Ansible roles use `apt` only, so the
   nodes must be Debian-family; RHEL-family systems are not supported.
 - Kernel 5.10+ (Cilium eBPF). NVMe or SSD for `/var/lib/rancher/k3s`: etcd is
   write-heavy.
@@ -185,7 +185,7 @@ step 5.
 
 | # | Requirement | Checked by the preflight |
 |---|---|---|
-| C1 | Ubuntu Server 24.04 LTS, x86-64 | blocking |
+| C1 | Ubuntu Server 26.04 LTS, x86-64 | blocking |
 | C2 | Kernel 5.10 or later | blocking |
 | C3 | 4 cores and 16 GB minimum; 8 and 32 recommended | blocking under the minimum |
 | C4 | SSD or NVMe, 250 GB recommended | advisory (the AWS target runs on 40 GB; virtual disks misreport their type) |
@@ -197,6 +197,10 @@ step 5.
 | C10 | No host network inside `10.42.0.0/16` (pods) or `10.43.0.0/16` (Services) | blocking |
 | C11 | Nothing listening on 80, 443 or 6443; no K3s, no Docker | blocking |
 | C12 | Clock synchronised (NTP) | blocking |
+
+C5 is a requirement, not a starting point: the bootstrap hardens sshd on every target
+(DESIGN.md H10) and from then on refuses passwords, root logins and agent forwarding.
+Bootstrap as the sudo user, never as `root`, or the role stops before changing anything.
 
 ```bash
 python3 noah.py cluster preflight --node <address> --node-ip <public address> [--ssh-user ubuntu]
@@ -241,7 +245,7 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
 
 ### OVHcloud Public Cloud instance
 
-1. **Create the instance** in the control panel: a French region, Ubuntu 24.04, at least
+1. **Create the instance** in the control panel: a French region, Ubuntu 26.04, at least
    4 vCPU and 16 GB (8 and 32 recommended), your SSH public key, hourly billing.
 2. If the project applies a security group to the instance *(unverified)*, restrict it to
    the same openings as the host firewall. The host firewall is installed regardless.
@@ -254,7 +258,7 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
 
 ### Physical machine
 
-1. **Install Ubuntu Server 24.04** with a passwordless-`sudo` user and your SSH key. Two
+1. **Install Ubuntu Server 26.04** with a passwordless-`sudo` user and your SSH key. Two
    mirrored disks are recommended.
 2. **Pick the topology**: A if the machine carries a public address, C behind a router;
    in case C, set up the port forwards above.
