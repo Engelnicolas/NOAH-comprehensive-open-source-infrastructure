@@ -167,7 +167,8 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | OpenTofu / AWS provider | ≥ 1.10 / ≥ 5.86.0 (lock: 6.73.0) | `Infra/aws/main.tf`, `Infra/aws/.terraform.lock.hcl` (committed) |
 | Python dependencies | floors | `Scripts/utils/requirements.txt` |
 
-When you bump a version, update the table in the main README too.
+When you bump a version, update the table in the main README too (for Flux, also the
+badge at the top of the README).
 
 ## Pitfalls already paid for
 
