@@ -7,7 +7,7 @@
   <a href="https://github.com/Engelnicolas/NOAH-comprehensive-open-source-infrastructure/releases"><img src="https://img.shields.io/badge/release-v0.9.0-22D3EE" alt="Release v0.9.0"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/K3s-embedded%20etcd-FFC61C?logo=k3s&logoColor=black" alt="K3s">
-  <img src="https://img.shields.io/badge/GitOps-FluxCD-5468FF?logo=flux&logoColor=white" alt="FluxCD">
+  <img src="https://img.shields.io/badge/GitOps-FluxCD%20v2.10.1-5468FF?logo=flux&logoColor=white" alt="FluxCD v2.10.1">
   <img src="https://img.shields.io/badge/IaC-OpenTofu-FFDA18?logo=opentofu&logoColor=black" alt="OpenTofu">
 </p>
 
