@@ -1,6 +1,6 @@
 # NOAH Deployment Guide
 
-**Version 0.1.0.** From nothing to a running platform. For day-2 work (GitOps
+**Version 0.9.0.** From nothing to a running platform. For day-2 work (GitOps
 changes, secrets, SSO, Garage, mail, recovery) see the [Operations Guide](OPERATIONS_GUIDE.md).
 
 <p align="center">
