@@ -462,6 +462,11 @@ The OIDC clients (Headlamp, Nextcloud, Stalwart) and the Hubble and Jitsi forwar
 **provisioned automatically** in Authentik during reconciliation. The Authentik admin's
 email is `akadmin@your-domain.com`.
 
+With Stalwart, `cluster bootstrap` ends by mailing this list to that address, without any
+password, and says whether the message reached the inbox. To send it again:
+`python3 noah.py cluster welcome-mail`. It tests the inside of the mail server only: for mail
+from and to the Internet, see [Mail prerequisites](#mail-prerequisites-stalwart).
+
 ---
 
 ## Mail prerequisites (Stalwart)

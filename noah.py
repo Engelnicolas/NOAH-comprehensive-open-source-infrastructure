@@ -369,11 +369,30 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
         from Scripts.cluster_create.verify_utils import verify_deployment
         if not verify_deployment(domain=domain, timeout=verify_timeout, url_timeout=url_timeout):
             rc = 1
+        elif domain:
+            # A mail failure is reported, not fatal: the platform is up.
+            from Scripts.cluster_create.welcome_mail import send_welcome_mail
+            send_welcome_mail(domain)
     elif rc == 0 and no_wait:
         click.echo("\nℹ️  Flux reconciles asynchronously. Check the deployment with:")
         click.echo("     python3 noah.py cluster verify")
 
     sys.exit(rc)
+
+
+@cluster.command('welcome-mail')
+@click.option('--domain', default=None, help='Default: the domain recorded by `setup gitops`.')
+def welcome_mail(domain):
+    """Mail the URLs and account names (no password) to akadmin@<domain>, and check delivery."""
+    from Scripts.cluster_create.flux_utils import _require_kubeconfig
+    from Scripts.cluster_create.welcome_mail import send_welcome_mail
+    from Scripts.security.canonical_store import get_canonical_store
+
+    domain = domain or get_canonical_store(Path(__file__).parent).get_cluster_domain()
+    if not domain:
+        raise click.UsageError("No domain recorded: pass --domain.")
+    _require_kubeconfig()
+    sys.exit(0 if send_welcome_mail(domain) else 1)
 
 
 @cluster.command('add-nodes')

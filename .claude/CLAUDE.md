@@ -77,7 +77,7 @@ python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-
 python3 noah.py setup gitops --domain example.com --node-ip <ip> [--profile minimal|full] [--with-<app>|--without-<app>]
 python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
 python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
-python3 noah.py cluster verify | status | destroy
+python3 noah.py cluster verify | status | welcome-mail | destroy
 python3 noah.py flux sync | status | logs
 python3 noah.py secrets canonical --show | apply | rotate --service <svc> [--apply]
 ```
