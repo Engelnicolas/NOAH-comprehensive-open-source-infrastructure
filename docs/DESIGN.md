@@ -101,8 +101,9 @@ for an absent namespace would fail the whole Kustomization.
 ## Hosts outside AWS (H)
 
 NOAH installs on a host that meets a contract; AWS, an OVHcloud Public Cloud instance and
-a physical machine are three ways to get one. Code ready (PR #6), **no target outside AWS
-validated yet**.
+a physical machine are three ways to get one. The OVHcloud target was
+**deployed end to end on 27 December 2026** (GRA11, `b3-32`, project `default` group, no
+outbound mail); a physical machine has not been tried.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -252,6 +253,16 @@ deployment of the network baseline.
     three within two minutes. They were cancelled by hand. `garage infra destroy` also
     gained `--auto-approve`: without a terminal its own confirmation and OpenTofu's
     cannot both read stdin, and the destroy failed with `error asking for approval: EOF`.
+11. **Cilium gets a 15-minute Helm timeout** (27 December 2026, OVHcloud). A failed pull
+    of `hubble-ui` pushed the first upgrade past the default 5 minutes; with no earlier
+    Flux release to roll back to, the HelmRelease stayed `Stalled` and blocked every
+    stage. Way out: annotate it with `reconcile.fluxcd.io/requestedAt` and `resetAt`.
+12. **Stalwart is restarted by deleting its pod** (27 December 2026). Flux reverts the
+    annotation `kubectl rollout restart` adds, which restarts the server twice.
+    `cluster bootstrap` now does it when the pod is older than its configuration.
+13. **`ufw.service` active does not mean ufw filters** (27 December 2026). It is active on
+    the stock Ubuntu image with `ENABLED=no`: the preflight and the `host-firewall` role
+    read `/etc/ufw/ufw.conf`.
 
 ---
 
@@ -274,16 +285,17 @@ deployment of the network baseline.
   `cilium_net` or `lxc*`, and `hostPort` bypasses the nftables input chain; **Q8** the
   `systemd-run` rollback timer survives the SSH session. Check both on the next cluster
   (`--host-firewall` on AWS) before any target outside AWS.
-- **OVHcloud facts** to check on a first instance: address on the interface (Q1), project
-  security group (Q2: `default` is open inbound and leaves out TCP 25, 465 and 587 outbound,
-  read through the API on 27 December 2026; the default egress rules of a **new** group are
-  still to be read, output `default_egress_rules`), outbound port 25 (blocked by default according to
-  OVHcloud, lifted by its support; until then the project refuses any security group
-  change, `SMTPPort25Restricted`, seen on 27 December 2026) and the automatic reverse DNS of `Infra/ovh/` (Q4), metadata service content
-  (Q5), local disk size (Q6), default `ubuntu` user with passwordless sudo (Q7),
-  the full `apply` / `power` / `destroy` cycle of `Infra/ovh/` (V18) and that the public
-  address survives shelving, as OVHcloud documents.
-- **Ubuntu 26.04 (H9), never deployed.** The first AWS run checks: K3s v1.30.5 (its
+- **OVHcloud facts**, read on the first instance on 27 December 2026. Confirmed: public
+  address on the interface (Q1), metadata without any API credential among its top-level
+  keys (Q5), 200 GB local disk (Q6), `ubuntu` user with passwordless sudo (Q7), reverse
+  DNS through the API (Q4). Q2: the `default` group is open inbound. Outbound port 25 is
+  blocked, and until support lifts it the project refuses any security group change
+  (`SMTPPort25Restricted`): the group of `Infra/ovh/` itself is **still untried**. Also
+  open: `power` and `destroy` (V18), the address surviving shelving, a scan of 22 and 6443
+  from an address other than the operator's, and IPv6 (the node has an address but did not
+  answer from outside).
+- **Ubuntu 26.04 (H9)**: deployed on OVHcloud on 27 December 2026 (compute node only), never
+  on AWS or on Garage nodes. The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
   removed v1; Cilium below 1.21 on kernel 7.0; the apt package list of `common`
   (`ebtables` unverified); OpenZFS 2.4 on the Garage nodes. Cloud images are built for

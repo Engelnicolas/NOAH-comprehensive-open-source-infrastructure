@@ -365,8 +365,12 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     # apps is asynchronous. Wait for convergence and print a clear verdict so
     # the operator knows whether the cluster actually deployed.
     if rc == 0 and not no_wait:
-        from Scripts.cluster_create.verify_utils import verify_deployment
-        if not verify_deployment(domain=domain, timeout=verify_timeout, url_timeout=url_timeout):
+        from Scripts.cluster_create.verify_utils import (
+            restart_stalwart_if_stale,
+            verify_deployment,
+        )
+        if not (verify_deployment(domain=domain, timeout=verify_timeout, url_timeout=url_timeout)
+                and restart_stalwart_if_stale()):
             rc = 1
     elif rc == 0 and no_wait:
         click.echo("\nℹ️  Flux reconciles asynchronously. Check the deployment with:")
@@ -737,6 +741,30 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
     return subprocess.run(cmd, cwd=infra_dir, env=env).returncode
 
 
+def _public_ipv4(host: str) -> set:
+    """A records of *host* as the Internet sees them, over DNS-over-HTTPS.
+
+    Not the workstation's resolver: it may still cache "no such name" from
+    before external-dns published the record. Cloudflare already hosts the zone.
+    """
+    import requests
+
+    try:
+        reply = requests.get('https://cloudflare-dns.com/dns-query',
+                             params={'name': host, 'type': 'A'},
+                             headers={'accept': 'application/dns-json'}, timeout=10)
+        reply.raise_for_status()
+        data = reply.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise click.ClickException(f"Cannot resolve {host}: {exc}. Try again.") from exc
+    # 0 = answer, 3 = no such name. Anything else is an outage, not a missing
+    # record: going on would remove a reverse DNS already in place.
+    if data.get('Status') not in (0, 3):
+        raise click.ClickException(
+            f"Cannot resolve {host}: DNS status {data.get('Status')}. Try again.")
+    return {a['data'] for a in data.get('Answer', []) if a.get('type') == 1}
+
+
 def _ovh_ptr_vars(root: Path) -> list:
     """`-var mail_ptr_domain` once mail.<domain> resolves to the instance.
 
@@ -745,7 +773,6 @@ def _ovh_ptr_vars(root: Path) -> list:
     too early, one run after the bootstrap sets it.
     """
     import json
-    import socket
 
     from Scripts.security.canonical_store import get_canonical_store
 
@@ -758,14 +785,7 @@ def _ovh_ptr_vars(root: Path) -> list:
     if not domain:
         return []
     host = f'mail.{domain}'
-    try:
-        found = {info[4][0] for info in socket.getaddrinfo(host, None, socket.AF_INET)}
-    except socket.gaierror as exc:
-        # A DNS outage is not a missing record: going on would remove a
-        # reverse DNS already in place.
-        if exc.errno not in (socket.EAI_NONAME, getattr(socket, 'EAI_NODATA', None)):
-            raise click.ClickException(f"Cannot resolve {host}: {exc}. Try again.") from exc
-        found = set()
+    found = _public_ipv4(host)
     if found != {address}:
         click.echo(f"ℹ️  Reverse DNS not set: {host} resolves to "
                    f"{', '.join(sorted(found)) or 'nothing'}, not {address}. Run the same "

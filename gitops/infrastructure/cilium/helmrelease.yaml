@@ -13,6 +13,10 @@ metadata:
   namespace: kube-system
 spec:
   interval: 30m
+  # Default 5m. The first upgrade adopts the release installed by the bootstrap:
+  # with no earlier Flux release to roll back to, one timeout (a slow image pull
+  # is enough) leaves the HelmRelease Stalled for good (DESIGN.md deviation 11).
+  timeout: 15m
   chart:
     spec:
       chart: cilium

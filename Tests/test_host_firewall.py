@@ -258,3 +258,13 @@ class TestBootstrapFirewallDefaults:
         assert result.exit_code == 0, result.output
         assert boot.call_args.kwargs["host_firewall"] is False
         assert boot.call_args.kwargs["preflight"] is False
+
+
+def test_a_disabled_ufw_is_not_an_active_firewall():
+    """ufw.service is active on a stock Ubuntu: ENABLED=yes decides."""
+    from Scripts.cluster_create import preflight_utils
+    role = (REPO_ROOT / "Ansible/roles/host-firewall/tasks/main.yml").read_text()
+    for source in (role, Path(preflight_utils.__file__).read_text()):
+        assert "'^ENABLED=yes' /etc/ufw/ufw.conf" in source
+        assert "for unit in ufw" not in source
+        assert "for u in ufw" not in source

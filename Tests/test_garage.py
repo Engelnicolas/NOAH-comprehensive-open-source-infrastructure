@@ -1136,7 +1136,8 @@ class TestInfraOvhCli:
         from unittest.mock import patch
         from click.testing import CliRunner
         import noah
-        with patch.object(noah, "_tofu", return_value=0) as tofu:
+        with patch.object(noah, "_tofu", return_value=0) as tofu, \
+             patch.object(noah, "_ovh_ptr_vars", return_value=[]):  # not the real inventory
             result = CliRunner().invoke(noah.cli, ["garage", *args])
         return result, tofu
 
@@ -1150,7 +1151,7 @@ class TestInfraOvhCli:
         assert result.exit_code != 0
         tofu.assert_not_called()
 
-    def _ptr(self, tmp_path, resolved, inventory=True):
+    def _ptr(self, tmp_path, answer, inventory=True):
         from unittest.mock import MagicMock, patch
         import noah
         if inventory:
@@ -1159,29 +1160,32 @@ class TestInfraOvhCli:
             path.write_text(json.dumps({"compute_node": {"public_ip": "203.0.113.9"}}))
         store = MagicMock()
         store.get_cluster_domain.return_value = "example.com"
-        lookup = ({"side_effect": resolved} if isinstance(resolved, Exception)
-                  else {"return_value": [(2, 1, 6, "", (resolved, 0))]})
+        reply = MagicMock()
+        reply.json.return_value = answer
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
-             patch("socket.getaddrinfo", **lookup):
+             patch("requests.get", return_value=reply):
             return noah._ovh_ptr_vars(tmp_path)
 
+    @staticmethod
+    def _a(address):
+        return {"Status": 0, "Answer": [{"type": 5, "data": "alias."}, {"type": 1, "data": address}]}
+
     def test_reverse_dns_is_set_once_the_a_record_matches(self, tmp_path):
-        assert self._ptr(tmp_path, "203.0.113.9") == ["-var", "mail_ptr_domain=mail.example.com"]
+        assert self._ptr(tmp_path, self._a("203.0.113.9")) == [
+            "-var", "mail_ptr_domain=mail.example.com"]
 
     def test_reverse_dns_waits_for_the_right_record(self, tmp_path):
         """A record left by a previous platform must not be trusted."""
-        assert self._ptr(tmp_path, "198.51.100.1") == []
+        assert self._ptr(tmp_path, self._a("198.51.100.1")) == []
 
     def test_reverse_dns_before_the_first_apply_or_record(self, tmp_path):
-        import socket
-        assert self._ptr(tmp_path / "a", "203.0.113.9", inventory=False) == []
-        assert self._ptr(tmp_path / "b", socket.gaierror(socket.EAI_NONAME, "unknown")) == []
+        assert self._ptr(tmp_path / "a", self._a("203.0.113.9"), inventory=False) == []
+        assert self._ptr(tmp_path / "b", {"Status": 3}) == []
 
     def test_a_dns_outage_stops_instead_of_removing_the_reverse(self, tmp_path):
-        import socket
         import click
         with pytest.raises(click.ClickException):
-            self._ptr(tmp_path, socket.gaierror(socket.EAI_AGAIN, "temporary failure"))
+            self._ptr(tmp_path, {"Status": 2})
 
     def test_destroy_mentions_spot_requests_on_aws_only(self):
         args = ("infra", "destroy", "--operator-cidr", "203.0.113.7/32", "--auto-approve")

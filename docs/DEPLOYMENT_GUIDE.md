@@ -34,7 +34,7 @@ provider. AWS, an OVHcloud instance and a physical machine are three ways to get
 | Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | created by OpenTofu (`Infra/ovh/`): one instance, no Garage tier | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
 | Filtering | the security group | the security group **and** the `host-firewall` role (nftables), on by default | `host-firewall` role, on by default |
 | Steps | 1 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 |
-| Status | validated end to end on 15 November and 5 December 2026 (eu-west-3) | **code ready, not yet validated on a real instance** | **code ready, not yet validated on a real machine** |
+| Status | validated end to end on 15 November and 5 December 2026 (eu-west-3) | deployed end to end on 27 December 2026 (GRA11), without its own security group nor outbound mail | **code ready, not yet validated on a real machine** |
 
 A target is announced as supported only once it passes the acceptance criteria of the
 specification (`Specs/hebergement-ovh-baremetal.md` §10). The OVHcloud facts this guide
@@ -210,7 +210,7 @@ python3 noah.py cluster preflight --node <address> --node-ip <public address> [-
 
 | Topology | Where | `--node-ip` (published in DNS) | Node address in K3s |
 |---|---|---|---|
-| **A**, address on the interface | OVHcloud instance *(unverified)*, dedicated server | the interface address | the same |
+| **A**, address on the interface | OVHcloud instance, dedicated server | the interface address | the same |
 | **B**, 1:1 NAT | AWS (Elastic IP) | the public address | the private address |
 | **C**, port forwarding | physical machine behind a router | the router's public address | the LAN address |
 
@@ -462,8 +462,9 @@ Delivering real mail needs three things no manifest can do:
 2. **Outbound TCP 25.** EC2 blocks it by default. Ask AWS to lift it with the
    "Request to Remove Email Sending Limitations" form; it is an account-level request.
    Until then Stalwart receives mail and queues what it sends outside.
-3. **One Stalwart restart after its first configuration run:**
-   `kubectl -n stalwart rollout restart statefulset/stalwart`. Stalwart starts neither
+3. **One Stalwart restart after its first configuration run.** `cluster bootstrap` does
+   it. With `--no-wait`, or after a change of the apply plan, run
+   `kubectl -n stalwart delete pod stalwart-0`. Stalwart starts neither
    the in-cluster relay listener (`:2525`) nor the web sign-in through Authentik until
    it restarts.
 

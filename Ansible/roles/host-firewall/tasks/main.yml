@@ -36,9 +36,9 @@
 
 - name: Detect an active ufw or firewalld
   shell: |
-    for unit in ufw firewalld; do
-      if systemctl is-active --quiet "$unit"; then echo "$unit"; fi
-    done
+    # ufw.service is active on a stock Ubuntu even when ufw filters nothing.
+    if grep -qsi '^ENABLED=yes' /etc/ufw/ufw.conf; then echo ufw; fi
+    if systemctl is-active --quiet firewalld; then echo firewalld; fi
   args:
     executable: /bin/bash
   register: host_firewall_existing

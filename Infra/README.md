@@ -10,7 +10,7 @@ Infra/
                          templates, identifiers replaced by REMPLACER-*;
                          nothing reads them
   baremetal/   ← production A.2: inventory written by hand, no IaC (written)
-  ovh/         ← OVHcloud Public Cloud, GRA11: compute node only   (written, never applied)
+  ovh/         ← OVHcloud Public Cloud, GRA11: compute node only   (written, deployed once)
   scaleway/    ← Europe                                            (not written)
 ```
 

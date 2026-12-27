@@ -7,7 +7,7 @@
   <a href="https://github.com/Engelnicolas/NOAH-comprehensive-open-source-infrastructure/releases"><img src="https://img.shields.io/badge/release-v0.9.0-22D3EE" alt="Release v0.9.0"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/K3s-embedded%20etcd-FFC61C?logo=k3s&logoColor=black" alt="K3s">
-  <img src="https://img.shields.io/badge/GitOps-FluxCD%20v2.10.1-5468FF?logo=flux&logoColor=white" alt="FluxCD v2.10.1">
+  <img src="https://img.shields.io/badge/GitOps-FluxCD%20v2.10.2-5468FF?logo=flux&logoColor=white" alt="FluxCD v2.10.2">
   <img src="https://img.shields.io/badge/IaC-OpenTofu-FFDA18?logo=opentofu&logoColor=black" alt="OpenTofu">
 </p>
 
@@ -39,8 +39,8 @@ go near it.
 | 🪪 **Single sign-on everywhere** | Authentik fronts Headlamp, Hubble, Nextcloud and Stalwart: one login, OIDC or forward-auth. |
 | 🌐 **DNS and TLS on autopilot** | external-dns writes the Cloudflare records, cert-manager gets Let's Encrypt certificates. |
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. A compromised cluster cannot erase its backups. |
-| ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance with its security group (not yet applied); bare metal uses the same hand-written inventory file. |
-| 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. OVHcloud and physical machines: code ready, not yet validated on real hardware. |
+| ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance; bare metal uses the same hand-written inventory file. |
+| 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. Deployed end to end on OVHcloud; physical machines: code ready, not yet validated. |
 | ✉️ **Mail included** | Stalwart (SMTP, IMAP, JMAP) is deployed by default, signs users in through Authentik and relays the platform's notifications. |
 
 ## How it works
@@ -71,7 +71,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 |---|---|---|
 | **K3s** | Kubernetes, embedded etcd | v1.30.5+k3s1 |
 | **Cilium** | eBPF CNI, Hubble network observability, host firewall (audit) | chart 1.20.x (`>=1.20.4 <1.21.0`, bounded while the host firewall is on) |
-| **FluxCD** | GitOps reconciliation | v2.10.1 |
+| **FluxCD** | GitOps reconciliation | v2.10.2 |
 | **ingress-nginx** | L7 ingress on the node's :80/:443 (`hostPort`) | chart ≥ 4.15.1 |
 | **cert-manager** | Let's Encrypt certificates | chart ≥ 1.21.3 |
 | **external-dns** | Cloudflare DNS records | chart ≥ 1.23.0 |

@@ -88,8 +88,11 @@ def _collect_script(node_ip: str | None, with_stalwart: bool) -> str:
         ("echo '### docker'; { command -v docker; command -v dockerd;"
          " test -S /var/run/docker.sock && echo /var/run/docker.sock; } | head -3"),
         "echo '### ntp'; timedatectl show -p NTPSynchronized --value 2>/dev/null",
-        ("echo '### firewall'; for u in ufw firewalld; do systemctl is-active --quiet $u"
-         " && echo $u; done; sudo -n nft list tables 2>/dev/null"),
+        # ufw.service is active on a stock Ubuntu even when ufw filters nothing:
+        # only ENABLED=yes means it does.
+        ("echo '### firewall'; grep -qsi '^ENABLED=yes' /etc/ufw/ufw.conf && echo ufw;"
+         " systemctl is-active --quiet firewalld && echo firewalld;"
+         " sudo -n nft list tables 2>/dev/null"),
         ("echo '### vendor'; cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name"
          " 2>/dev/null"),
         "echo '### egress'",
