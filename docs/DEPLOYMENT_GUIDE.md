@@ -479,6 +479,8 @@ Delivering real mail needs three things no manifest can do:
   external-dns has published the A record, run the same
   `garage infra apply --target ovh` again. Before that, the command says why it waits.
   The address is released by `destroy`: the next instance needs both steps again.
+  Until support lifts it, outbound 465 and 587 are blocked too (seen on 27 December 2026):
+  a mail gateway is reachable on port 2525 only, and NOAH does not configure one.
 - **Physical machine**: ask the network operator for the reverse DNS and outbound port 25.
   Many non-business connections block it with no recourse; Stalwart is then limited to
   receiving mail and to in-cluster notifications.

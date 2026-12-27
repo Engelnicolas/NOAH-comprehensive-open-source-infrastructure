@@ -139,7 +139,7 @@ python3 noah.py password show-password      # Authentik admin: akadmin
 
 **Mail is on by default** (`setup gitops --without-stalwart` leaves it out). In Stalwart a user's mailbox
 is their Authentik email, so give people a `<name>@<domain>` address in Authentik. Sending
-to the outside world from AWS needs AWS to lift its outbound port 25 block; see
+to the outside world from AWS or OVHcloud needs the provider to lift its outbound port 25 block; see
 [Mail prerequisites](docs/DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).
 
 ## Secrets

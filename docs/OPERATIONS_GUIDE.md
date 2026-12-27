@@ -657,6 +657,11 @@ git add -A && git commit -m "apps: add myapp" && git push
 python3 noah.py flux sync     # optional
 ```
 
+To publish it on the web, give its Ingress `ingressClassName: traefik`. The network
+baseline blocks it until you allow two flows, on the pod port: Traefik to the app
+(`gitops/network-policies/traefik.yaml`) and the app from Traefik, in a policy of its own
+(model: `headlamp.yaml`, same folder; see [Editing the policies](#editing-the-policies)).
+
 If the app needs a secret, add it to the canonical store and deliver it with
 `secrets apply` — do not commit it.
 
