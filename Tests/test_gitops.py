@@ -368,6 +368,7 @@ class TestSetupGitopsInPlace:
         store = MagicMock()
         store.get_cluster_domain.return_value = None
         store.get_node_public_ip.return_value = None
+        store.get_garage_endpoint.return_value = {}
 
         with patch.object(gitops_init, "_get_or_generate_secrets",
                           return_value=dict(FAKE_SECRETS)), \
@@ -594,7 +595,7 @@ APPS_EXTRA = ('nextcloud',)
 OPTIONAL_APPS_EXTRA = ('stalwart',)
 # In the repository but listed only by `setup gitops --with-jitsi` (J3).
 OPT_IN_APPS_EXTRA = ('jitsi',)
-# Not an application: listed per application by `setup gitops --with-backups`.
+# Not an application: listed per application once Garage is provisioned.
 BACKUPS = 'backup'
 
 

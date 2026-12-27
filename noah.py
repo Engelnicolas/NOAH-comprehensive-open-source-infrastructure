@@ -1229,9 +1229,8 @@ def reset(force):
                    'Authentik (off in the repository; needs inbound UDP 10000). '
                    'Without the option, the current choice is kept.')
 @click.option('--with-backups/--without-backups', 'with_backups', default=None,
-              help='Back up the databases, files and mail to Garage every six hours '
-                   '(off in the repository; needs `garage provision`). Without the '
-                   'option, the current choice is kept.')
+              help='Back up the databases, files and mail to Garage every day. '
+                   'Default: on as soon as `garage provision` has run.')
 @click.pass_context
 def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
@@ -1261,8 +1260,8 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
     click.echo(f"  Stalwart: {'enabled (--without-stalwart to leave mail out)' if with_stalwart else 'disabled'}")
     if with_jitsi is not None:
         click.echo(f"  Jitsi   : {'enabled' if with_jitsi else 'disabled'}")
-    if with_backups is not None:
-        click.echo(f"  Backups : {'enabled' if with_backups else 'disabled'}")
+    backups = {True: 'enabled', False: 'disabled', None: 'enabled if Garage is provisioned'}
+    click.echo(f"  Backups : {backups[with_backups]}")
     click.echo("")
 
     try:

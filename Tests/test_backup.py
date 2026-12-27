@@ -143,25 +143,38 @@ class TestToggle:
     def test_backup_of_stalwart_follows_stalwart(self, tree):
         gitops_init._set_backups(tree, True, True, lambda *a: None)
         assert self.listed(tree)[2:] == [f"backup/{app}" for app in BACKUP_APPS]
-        gitops_init._set_backups(tree, None, False, lambda *a: None)
+        gitops_init._set_backups(tree, True, False, lambda *a: None)
         assert self.listed(tree)[2:] == ["backup/authentik", "backup/nextcloud"]
         gitops_init._set_backups(tree, False, True, lambda *a: None)
         assert self.listed(tree) == ["nextcloud", "stalwart"]
 
-    def test_no_choice_keeps_backups_off(self, tree):
-        gitops_init._set_backups(tree, None, True, lambda *a: None)
-        assert self.listed(tree) == ["nextcloud", "stalwart"]
-
-    def test_refused_without_garage(self, tmp_path):
-        root = tmp_path
+    def setup(self, root, endpoint, **options):
         for name in ("apps-extra", "network-policies"):
             (root / "gitops" / name).mkdir(parents=True)
             (root / "gitops" / name / "kustomization.yaml").write_text("resources:\n  - stalwart\n")
         store = MagicMock()
-        store.get_garage_endpoint.return_value = {}
+        store.get_garage_endpoint.return_value = endpoint
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
-             pytest.raises(RuntimeError, match="Backups need Garage"):
-            gitops_init.setup_gitops("example.org", root, lambda *a: None, with_backups=True)
+             patch.object(gitops_init, "_get_or_generate_secrets", return_value={}), \
+             patch.object(gitops_init, "_age_public_key", return_value="age1"):
+            gitops_init.setup_gitops("example.org", root, lambda *a: None, **options)
+        return [e for e in self.listed(root / "gitops") if e.startswith("backup/")]
+
+    @pytest.mark.parametrize("endpoint, options, count", (
+        ({"nodes": ["10.0.2.20"]}, {}, 3),
+        ({"nodes": ["10.0.2.20"]}, {"with_backups": False}, 0),
+        ({}, {}, 0),
+    ))
+    def test_on_by_default_once_garage_is_known(self, tmp_path, endpoint, options, count):
+        assert len(self.setup(tmp_path, endpoint, **options)) == count
+
+    def test_refused_without_garage(self, tmp_path):
+        with pytest.raises(RuntimeError, match="Backups need Garage"):
+            self.setup(tmp_path, {}, with_backups=True)
+
+    @pytest.mark.parametrize("app", BACKUP_APPS)
+    def test_once_a_day(self, app):
+        assert re.fullmatch(r"\d+ \d+ \* \* \*", cronjobs(app)["backup"]["schedule"])
 
 
 class FakeCluster:

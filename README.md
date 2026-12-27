@@ -38,7 +38,7 @@ go near it.
 | 🔐 **Secrets never in Git** | A SOPS/Age-encrypted store is the single source of truth; secrets reach the cluster out of band. |
 | 🪪 **Single sign-on everywhere** | Authentik fronts Headlamp, Hubble, Nextcloud, Stalwart and Jitsi: one login, OIDC or forward-auth. |
 | 🌐 **DNS and TLS on autopilot** | external-dns writes the Cloudflare records, cert-manager gets Let's Encrypt certificates. |
-| 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. Backups are encrypted and opt-in; protecting them from a compromised cluster still needs ZFS snapshots, not written yet. |
+| 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. Daily backups are encrypted; protecting them from a compromised cluster still needs ZFS snapshots, not written yet. |
 | ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance; bare metal uses the same hand-written inventory file. |
 | 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. Deployed end to end on OVHcloud; physical machines: code ready, not yet validated. |
 | ✉️ **Mail included** | Stalwart (SMTP, IMAP, JMAP) is deployed by default, signs users in through Authentik and relays the platform's notifications. |

@@ -223,14 +223,14 @@ identity header and sign in to a meeting: do not enable Jitsi for a client befor
 
 ## Backups (B)
 
-Scheduled copies to Garage of what cannot be rebuilt. Off until a Garage tier exists. Tried
+Scheduled copies to Garage of what cannot be rebuilt. Every day, on by default as soon as `garage provision` has recorded a Garage tier. Tried
 locally on 27 December 2026 (real Garage v1.0.1, PostgreSQL 17.11, Stalwart v0.16.27, backup
 then restore of the three applications); **never run in a cluster**.
 
 | ID | Decision | Why |
 |---|---|---|
 | **B1** | restic in CronJobs, one per application, instead of Velero | Velero copies files through an agent that runs as root on the node and reads every volume. Here a Job sees one application, and Git with the canonical store already hold what Velero would add. Lot 8 is dropped; its bucket, key and namespace are removed |
-| **B2** | PostgreSQL saved by `pg_dump` every six hours. CloudNativePG with continuous archiving (lot 4) is **deferred** | It would replace the two live databases. Cost of the choice: up to six hours of data lost, against less than five minutes in the specification |
+| **B2** | PostgreSQL saved by `pg_dump` every day. CloudNativePG with continuous archiving (lot 4) is **deferred** | It would replace the two live databases. Cost of the choice: up to 24 hours of data lost, against less than five minutes in the specification |
 | **B3** | Stalwart is copied while it runs: the copy is kept only if the file list and MANIFEST did not move meanwhile, then opened and read in full by the same Stalwart version | It locks its store, so `--export` is refused while mail is served |
 | **B4** | Nextcloud is not put in maintenance: database first, files next | No interruption. A file added in between needs `occ files:scan` after a restore |
 | **B5** | One repository and one password per application, one S3 key for the three | The credentials of a namespace do not decrypt the others' backups, **but can delete them**: only ZFS snapshots on the Garage nodes (lot 9, not written) protect from that |

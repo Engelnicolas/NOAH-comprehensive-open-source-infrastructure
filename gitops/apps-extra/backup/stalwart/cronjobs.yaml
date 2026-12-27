@@ -5,7 +5,7 @@ kind: CronJob
 metadata:
   name: backup
 spec:
-  schedule: "40 */6 * * *"
+  schedule: "40 1 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 2

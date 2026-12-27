@@ -22,7 +22,7 @@ STALWART_HOST = BASELINE / 'stalwart/host-policy.yaml'
 # Jitsi is opt-in (J3): checked here whether listed or not.
 JITSI = REPO_ROOT / 'gitops/apps-extra/jitsi/networkpolicy.yaml'
 JITSI_HOST = BASELINE / 'jitsi/host-policy.yaml'
-# Opt-in too (--with-backups); its variable is checked in test_backup.py.
+# Listed once Garage is provisioned; its variable is checked in test_backup.py.
 BACKUP = REPO_ROOT / 'gitops/apps-extra/backup/common/networkpolicy.yaml'
 POLICY_KINDS = {'CiliumNetworkPolicy', 'CiliumClusterwideNetworkPolicy'}
 # The only variables a policy may use: those the flux-bootstrap role seeds into

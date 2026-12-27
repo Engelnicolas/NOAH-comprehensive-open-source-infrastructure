@@ -137,14 +137,12 @@ def _set_app_enabled(gitops_dir: Path, app: str, enabled: bool, print_status,
         )
 
 
-def _set_backups(gitops_dir: Path, enabled: bool | None, with_stalwart: bool,
+def _set_backups(gitops_dir: Path, enabled: bool, with_stalwart: bool,
                  print_status) -> None:
-    """List the backup of each application; None keeps the current choice. The
-    backup of Stalwart follows Stalwart: its namespace would not exist."""
+    """List the backup of each application, or none. The backup of Stalwart
+    follows Stalwart: its namespace would not exist."""
     from Scripts.security.security_manager import BACKUP_APPS
 
-    if enabled is None:
-        enabled = app_enabled(gitops_dir, "backup/nextcloud")
     for app in BACKUP_APPS:
         _set_app_enabled(gitops_dir, f"backup/{app}",
                          enabled and (app != "stalwart" or with_stalwart),
@@ -791,8 +789,10 @@ def setup_gitops(
     `with_jitsi` does the same for the Jitsi Meet video service, which is off in
     the repository; None leaves it as it is.
 
-    `with_backups` lists the scheduled backups to Garage, the same way. It is
-    refused until `garage provision` has recorded where Garage is.
+    `with_backups` lists the daily backups to Garage. None, the default, lists
+    them as soon as `garage provision` has recorded where Garage is: without
+    that address their network policy is invalid and fails all of apps-extra.
+    True is refused until then.
 
     After running, commit and push the NOAH repo so Flux can reconcile:
         git add gitops/ && git commit -m 'chore: update GitOps configuration'
@@ -810,13 +810,17 @@ def setup_gitops(
     _set_app_enabled(gitops_dir, "stalwart", with_stalwart, print_status)
     if with_jitsi is not None:
         _set_app_enabled(gitops_dir, "jitsi", with_jitsi, print_status)
-    if with_backups:
+    if with_backups is not False:
         from Scripts.security.canonical_store import get_canonical_store
-        if not get_canonical_store(project_root).get_garage_endpoint():
+        garage_known = bool(get_canonical_store(project_root).get_garage_endpoint())
+        if with_backups and not garage_known:
             raise RuntimeError(
                 "Backups need Garage, and no address is recorded. Run `garage deploy` "
                 "(with TLS), then `garage provision`, first."
             )
+        if not garage_known:
+            print_status("[WARN] No Garage recorded: this deployment has NO BACKUP", "WARN")
+        with_backups = garage_known
     _set_backups(gitops_dir, with_backups, with_stalwart, print_status)
 
     age_key_file = project_root / "Age" / "keys.txt"

@@ -33,7 +33,7 @@ spec:
       # without it would publish a literal ${DKIM_TXT_VALUE} TXT record.
       - kind: Secret
         name: stalwart-dns-vars
-      # GARAGE_NODE_CIDRS, used only when backups are listed (--with-backups).
+      # GARAGE_NODE_CIDRS, used only when backups are listed (Garage provisioned).
       - kind: Secret
         name: backup-vars
         optional: true

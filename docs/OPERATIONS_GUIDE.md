@@ -305,14 +305,14 @@ Also required before production, and not delivered by moving to three nodes:
 
 ## Backups
 
-Every six hours: the databases of Authentik and Nextcloud, Nextcloud's files, and all of
+Every day, from 01:10 UTC: the databases of Authentik and Nextcloud, Nextcloud's files, and all of
 Stalwart. Kept: the last 4, then 7 daily, 4 weekly and 6 monthly. Decisions: `DESIGN.md`, B.
 
-Enable them once Garage is deployed **with TLS**:
+On by default once Garage is deployed **with TLS**; `--without-backups` leaves them out:
 
 ```bash
 python3 noah.py garage provision --from-infra Infra/<target>/infra-inventory.json
-python3 noah.py setup gitops --domain your-domain.com --with-backups
+python3 noah.py setup gitops --domain your-domain.com
 python3 noah.py secrets apply      # BEFORE the push: the Jobs need these Secrets
 git add gitops clusters && git commit -m 'feat: enable backups' && git push
 ```
