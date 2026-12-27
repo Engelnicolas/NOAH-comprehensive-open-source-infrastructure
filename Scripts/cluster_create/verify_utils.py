@@ -35,6 +35,7 @@ import socket
 import ssl
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 import click  # type: ignore
@@ -58,6 +59,9 @@ Row = tuple[str, bool, str]
 
 # Numeric identity of the local node in Cilium (reserved:host).
 HOST_IDENTITY = "1"
+
+#: HelmRelease present only when CrowdSec is enabled (DESIGN.md W).
+CROWDSEC = "crowdsec/crowdsec"
 
 
 def _cilium_agents() -> list[tuple[str, str]]:
@@ -137,13 +141,45 @@ def host_firewall_rows() -> tuple[list[Row], list[str]]:
     return rows, notes
 
 
+def _cscli(workload: str, *cmd: str):
+    """JSON printed by cscli in a CrowdSec workload, None if it cannot be read."""
+    try:
+        r = subprocess.run(["kubectl", "-n", "crowdsec", "exec", workload, "--",
+                            "cscli", *cmd, "-o", "json"],
+                           capture_output=True, text=True, timeout=60, check=False)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except (subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+
+
+def crowdsec_rows() -> list[Row]:
+    """DESIGN.md W: CrowdSec fails open, so nothing else shows that it is blind.
+    Traefik must have fetched the decisions within two minutes, and the agent
+    must have rules (downloaded when it starts)."""
+    pulls = [b["last_pull"] for b in _cscli("deploy/crowdsec-lapi", "bouncers", "list") or []
+             if b.get("last_pull")]
+    # Cut at the second: Go prints nanoseconds.
+    age = min((time.time() - datetime.fromisoformat(p[:19] + "+00:00").timestamp()
+               for p in pulls), default=None)
+    rules = len((_cscli("ds/crowdsec-agent", "scenarios", "list") or {}).get("scenarios") or [])
+    return [
+        ("Traefik plugin", age is not None and age < 120,
+         "never synchronised" if age is None else f"synchronised {age:.0f}s ago"),
+        ("Agent", rules > 0, f"{rules} scenarios loaded"),
+    ]
+
+
+def _print_rows(rows: list[Row]) -> None:
+    for name, ok, msg in rows:
+        icon = click.style("✔", fg="green") if ok else click.style("✗", fg="red", bold=True)
+        click.echo(f"   {icon}  {name}" + click.style(f"  — {msg}", fg="bright_black"))
+
+
 def print_host_firewall(rows: list[Row], notes: list[str]) -> None:
     click.echo(click.style("\n Host firewall", bold=True))
     if not rows:
         click.echo(click.style("   (no Cilium agent found)", fg="yellow"))
-    for name, ok, msg in rows:
-        icon = click.style("✔", fg="green") if ok else click.style("✗", fg="red", bold=True)
-        click.echo(f"   {icon}  {name}" + click.style(f"  — {msg}", fg="bright_black"))
+    _print_rows(rows)
     for note in notes:
         # A scan from the Internet produces legitimate drops: warn, never fail.
         click.echo(click.style(f"   ! {note}", fg="yellow"))
@@ -458,12 +494,16 @@ def verify_deployment(domain: str | None = None, timeout: int = 600,
     fw_notes: list[str] = []
     if flux_ok:
         fw_rows, fw_notes = host_firewall_rows()
+    cs_rows = crowdsec_rows() if flux_ok and CROWDSEC in [name for name, _, _ in hr_rows] else []
 
     success = (flux_ok and (url_rows is None or _all_urls_ok(url_rows))
-               and bool(fw_rows) and all(ok for _, ok, _ in fw_rows))
+               and bool(fw_rows) and all(ok for _, ok, _ in (*fw_rows, *cs_rows)))
     _print_summary(ks_rows, hr_rows, success, url_rows, domain)
     if flux_ok:
         print_host_firewall(fw_rows, fw_notes)
+    if cs_rows:
+        click.echo(click.style("\n CrowdSec", bold=True))
+        _print_rows(cs_rows)
     # Surface the admin login only once the deployment fully succeeded (URLs
     # validated), so the operator can sign in immediately.
     if success and domain:

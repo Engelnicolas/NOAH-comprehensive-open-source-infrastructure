@@ -69,6 +69,7 @@ FAKE_SECRETS = {
     "REPLACE_WITH_JITSI_JICOFO_AUTH_PASSWORD": "jitsi-jicofo",
     "REPLACE_WITH_JITSI_JVB_AUTH_PASSWORD":    "jitsi-jvb",
     "REPLACE_WITH_JITSI_TURN_SECRET":          "jitsi-turn",
+    "REPLACE_WITH_CROWDSEC_BOUNCER_KEY":       "crowdsec-bouncer-key",
     # Garage S3 consumption keys (Garage.md §7). garage-gitmirror has no
     # placeholder on purpose: it has no consuming namespace and no manifest.
     "REPLACE_WITH_GARAGE_NEXTCLOUD_KEY_ID": "GK" + "0" * 24,
@@ -165,6 +166,7 @@ class TestGetOrGenerateSecrets:
             "nextcloud":  {"oidc_client_id": "nextcloud"},
             "stalwart":   {"oidc_client_id": "stalwart", "dkim_private_key": ""},
             "jitsi":      {},
+            "crowdsec":   {},
             "backup":     {},
         }[svc]
 
@@ -185,6 +187,7 @@ class TestGetOrGenerateSecrets:
             "nextcloud":  {"oidc_client_id": "nextcloud"},
             "stalwart":   {"oidc_client_id": "stalwart", "dkim_private_key": ""},
             "jitsi":      {},
+            "crowdsec":   {},
             "garage-nextcloud": {"access_key_id": "GK1", "secret_access_key": "s1"},
             "garage-pgwal":     {"access_key_id": "GK2", "secret_access_key": "s2"},
             "garage-gitmirror": {"access_key_id": "GK4", "secret_access_key": "s4"},
@@ -219,13 +222,14 @@ class TestRenderAppSecretManifests:
     def test_renders_every_secret_document(self, project_root):
         # 6 core (cloudflare ×2, authentik ×2, headlamp ×2)
         # + 7 apps-extra (nextcloud ×3, stalwart ×3, jitsi ×1)
+        # + 2 CrowdSec (the same key, in crowdsec and in traefik)
         # + 3 Garage S3 (nextcloud, pg-wal, logs — Garage.md §7).
         #   NOT four: garage-gitmirror is consumed outside the cluster and
         #   deliberately has no manifest.
         # + 4 backup (one repository per application, and the Flux variables)
         out = self._render(project_root)
-        assert out.count("apiVersion: v1") == 20
-        assert out.count("kind: Secret") == 20
+        assert out.count("apiVersion: v1") == 22
+        assert out.count("kind: Secret") == 22
         assert "\n---\n" in out  # multi-document stream
 
     def test_all_placeholders_filled(self, project_root):

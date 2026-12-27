@@ -1,0 +1,27 @@
+---
+# CrowdSec (DESIGN.md W): reads Traefik's access log, decides which addresses to
+# ban; a Traefik plugin applies the decisions. `setup gitops --with-crowdsec`
+# lists this directory. A Component, because it also patches the HelmRelease of
+# Traefik: left out, Traefik is exactly what gitops/infrastructure/traefik says.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - namespace.yaml
+  - helmrepository.yaml
+  - helmrelease.yaml
+  - networkpolicy.yaml
+# The plugin, loaded from here and never downloaded at start (W2). Release
+# v1.8.5 of github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin (Apache 2.0)
+# without its tests and examples; its SHA-256 is checked in Tests/test_crowdsec.py.
+configMapGenerator:
+  - name: crowdsec-plugin-1.8.5
+    namespace: traefik
+    files:
+      - plugin.tgz=crowdsec-plugin-1.8.5.tgz
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - path: traefik-patch.yaml
+    target:
+      kind: HelmRelease
+      name: traefik

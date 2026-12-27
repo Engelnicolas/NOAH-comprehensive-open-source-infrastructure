@@ -1,0 +1,60 @@
+- op: add
+  path: /spec/values/deployment
+  value:
+    additionalVolumes:
+      - name: crowdsec-plugin-archive
+        configMap:
+          name: crowdsec-plugin-1.8.5
+      - name: crowdsec-plugin
+        emptyDir: {}
+    initContainers:
+      - name: crowdsec-plugin
+        image: docker.io/library/busybox:1.37.0
+        command: ["tar", "-xzf", "/archive/plugin.tgz", "-C", "/plugin"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        volumeMounts:
+          - name: crowdsec-plugin-archive
+            mountPath: /archive
+          - name: crowdsec-plugin
+            mountPath: /plugin
+- op: add
+  path: /spec/values/experimental
+  value:
+    localPlugins:
+      crowdsec:
+        moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+        mountPath: /plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+        type: localPath
+        volumeName: crowdsec-plugin
+# After HSTS, so that a refusal carries it too.
+- op: add
+  path: /spec/values/ports/websecure/http/middlewares/-
+  value: traefik-crowdsec@kubernetescrd
+- op: add
+  path: /spec/values/extraObjects/-
+  value:
+    apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: crowdsec
+      namespace: traefik
+    spec:
+      plugin:
+        crowdsec:
+          enabled: true
+          crowdsecMode: stream
+          crowdsecLapiHost: crowdsec-service.crowdsec.svc.cluster.local:8080
+          # Read in the namespace of the Middleware; delivered out of band.
+          crowdsecLapiKey: urn:k8s:secret:crowdsec-bouncer:api-key
+          # CrowdSec down lets the traffic through (W4). The defaults refuse
+          # every request at the first missed update.
+          updateMaxFailure: -1
+          streamStartupBlock: false
+          # Applications calling Authentik through Traefik, and the operator.
+          clientTrustedIPs:
+            - 10.42.0.0/16
+            - ${OPERATOR_CIDR}

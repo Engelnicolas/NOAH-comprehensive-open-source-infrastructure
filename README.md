@@ -82,12 +82,13 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Stalwart** *(optional)* | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
 | **Jitsi Meet** *(optional)* | Video meetings | stable-11653 |
 | **coturn** | Relay of Jitsi for networks that block UDP | 4.19.2 |
+| **CrowdSec** *(optional)* | Watches the web traffic, bans hostile addresses | chart 0.24.x (`>=0.24.3 <0.25.0`) |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
 
 Two profiles: `setup gitops --profile minimal` deploys the network and identity layer only,
 `--profile full` adds the three optional applications. `--with-<app>` and `--without-<app>`
 (`nextcloud`, `stalwart`, `jitsi`) adjust either one:
-[Choose a profile](docs/DEPLOYMENT_GUIDE.md#choose-a-profile).
+[Choose a profile](docs/DEPLOYMENT_GUIDE.md#choose-a-profile). `--with-crowdsec` is separate, and off in both.
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
 own. Where each version is pinned: [`.claude/CLAUDE.md`](.claude/CLAUDE.md#where-versions-are-pinned).

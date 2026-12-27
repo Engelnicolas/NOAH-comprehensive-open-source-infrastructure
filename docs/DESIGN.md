@@ -225,6 +225,39 @@ header and sign in to a meeting: do not enable Jitsi for a client in that mode.
 
 ---
 
+## CrowdSec (W)
+
+In front of the web applications, from `../Specs/crowdsec.md` (27 December 2026).
+
+| ID | Decision | Why |
+|---|---|---|
+| **W1** | A middleware on Traefik's `websecure`, after HSTS | One place for every site; a refusal keeps HSTS |
+| **W2** | The plugin is vendored, loaded from a ConfigMap | It runs in the only web entry point: never downloaded at start, its SHA-256 is tested |
+| **W3** | `stream` mode: Traefik fetches the decisions every 60 s | No call per request |
+| **W4** | CrowdSec down lets the traffic through | A detection tool must not cut mail and files; the plugin's defaults refuse everything |
+| **W5** | Observation first (`simulation: true`) | False positives are found before they ban a client |
+| **W6** | No link to the CrowdSec service (`DISABLE_ONLINE_API`) | No address leaves the cluster; no community blocklist either |
+| **W7** | Its policies ship with it, with `enableDefaultDeny` off | On a live cluster the baseline would block it before its own stage; on a first install they must not isolate Traefik |
+| **W8** | Not backed up | Bans last one hour |
+| **W9** | Chart below 0.25, plugin v1.8.5 | 0.x: any minor may break |
+| **W10** | A kustomize Component toggled by `setup gitops --with-crowdsec`, off in both profiles | Plugin, middleware and entry point move together; off until AW1-AW8 pass on a cluster |
+
+**Measured on a bench** (27 December 2026: Traefik 3.8.3, CrowdSec 1.8.2 and a K3s API in
+containers, chart values as committed, no Cilium):
+
+- plugin, middleware or Secret missing: **404 on every route**. The Secret is therefore
+  delivered to every cluster, CrowdSec on or off;
+- wrong key or local API unreachable: traffic passes. With the plugin's defaults: 403 for all;
+- scan of 15 missing pages: simulated alert, address still served; manual ban: 403 within a
+  minute, others served, a forged `X-Forwarded-For` ignored; trusted prefix never refused;
+- without NOAH's exceptions, 14 missing Nextcloud previews raise an alert (the hub's list
+  reads the query strings that the access log drops), and a banned address that insists
+  renews its own ban.
+
+The WAF (AppSec) is a second lot, after the observation on a cluster.
+
+---
+
 ## Backups (B)
 
 Scheduled copies to Garage of what cannot be rebuilt. Every day, on by default as soon as `garage provision` has recorded a Garage tier. Tried
@@ -266,6 +299,7 @@ field trials.
 | T1-T5 (host) | nftables rules: default deny, 22/6443 from the operator only, mail ports only with Stalwart, rollback armed before loading, no `NodePort`/`LoadBalancer` | `Tests/test_host_firewall.py` |
 | T6-T7 (host) | Preflight checks on simulated output; pod range read from the HelmRelease | `Tests/test_preflight.py` |
 | Jitsi | Token bound to one room, no identity no token, guests cannot open rooms, no third party, no persistence | `Tests/test_jitsi.py` |
+| CrowdSec | Plugin archive, fail-open settings, observation, toggle all or nothing, `cluster verify` | `Tests/test_crowdsec.py` |
 | Baseline invariants | Default-deny not inert, pod ports, 2525 relay senders, IMDS and Garage ports never allowed, enforcement committed | `Tests/test_network_policies.py` |
 
 T1-T7 exist twice, in two numbering spaces: the file that cites them tells which.
@@ -397,6 +431,10 @@ deployment of the network baseline.
   the relay from a real network that blocks UDP (AJ4); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
+- **CrowdSec**: AW1-AW11 on a cluster, among them the visitor's real address on AWS and behind a
+  router (QW1), the length of the cut when Traefik restarts (QW4), reading the node's logs under
+  AppArmor (QW7), and the network policies. A CrowdSec that never becomes ready holds back the
+  stages after `infrastructure`.
 - **Field trials** V1-V5, V7-V10.
 - **Known issue**: `garage infra destroy` cannot be driven non-interactively (its prompt
   consumes standard input before OpenTofu asks).

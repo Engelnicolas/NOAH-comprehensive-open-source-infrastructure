@@ -1237,12 +1237,15 @@ def reset(force):
 @click.option('--with-jitsi/--without-jitsi', 'with_jitsi', default=None,
               help='Deploy Jitsi Meet at meet.<domain>, organisers signing in through '
                    'Authentik (needs inbound UDP 10000).')
+@click.option('--with-crowdsec/--without-crowdsec', 'with_crowdsec', default=None,
+              help='Watch the web traffic with CrowdSec, in observation: alerts, no ban. '
+                   'Off by default, in both profiles.')
 @click.option('--with-backups/--without-backups', 'with_backups', default=None,
               help='Back up the databases, files and mail to Garage every day. '
                    'Default: on as soon as `garage provision` has run.')
 @click.pass_context
 def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_jitsi,
-           with_backups):
+           with_crowdsec, with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
     from Scripts.gitops.gitops_init import PROFILES, app_enabled, setup_gitops
     from Scripts.security.canonical_store import get_canonical_store
@@ -1280,6 +1283,7 @@ def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_ji
             node_public_ip=node_ip,
             with_stalwart=with_stalwart,
             with_jitsi=with_jitsi,
+            with_crowdsec=with_crowdsec,
             with_backups=with_backups,
             with_nextcloud=with_nextcloud,
             profile=profile,

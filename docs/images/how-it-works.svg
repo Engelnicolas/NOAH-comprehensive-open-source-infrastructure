@@ -105,9 +105,9 @@
           <text x="724" y="370">Authentik</text>
           <text x="856" y="370">Headlamp</text>
           <text x="460" y="418">Hubble UI</text>
-          <text x="592" y="418">Nextcloud</text>
+          <text x="592" y="418">Nextcloud *</text>
           <text x="724" y="418">Stalwart *</text>
-          <text x="856" y="418">Jitsi Meet †</text>
+          <text x="856" y="418">Jitsi Meet *</text>
         </g>
       </g>
       <g font-size="13" fill="#9CA3AF">
@@ -115,7 +115,7 @@
         <text x="416" y="458">platform</text>
         <rect x="486" y="448" width="10" height="10" rx="2" fill="#A78BFA"/>
         <text x="502" y="458">signs in through Authentik</text>
-        <text x="678" y="458">* mail, on by default<tspan dx="14">† video, opt-in</tspan></text>
+        <text x="678" y="458">* optional</text>
       </g>
     </g>
 

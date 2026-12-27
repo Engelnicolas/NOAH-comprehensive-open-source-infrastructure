@@ -34,6 +34,9 @@
         - nextcloud
         - stalwart
         - jitsi
+        # crowdsec-bouncer goes to both: the plugin reads it next to Traefik.
+        - traefik
+        - crowdsec
         # Garage S3 consumers (Garage.md §7). Created here although the
         # workloads arrive in later lots: the credentials are delivered by
         # lot 3, and a Secret cannot land in a namespace that does not exist.

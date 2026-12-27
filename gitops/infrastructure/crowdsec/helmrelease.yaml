@@ -1,0 +1,104 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: crowdsec
+  namespace: crowdsec
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: crowdsec
+      # 0.x: any minor may break (W9).
+      version: '>=0.24.3 <0.25.0'
+      sourceRef:
+        kind: HelmRepository
+        name: crowdsec
+        namespace: flux-system
+      interval: 1h
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    container_runtime: containerd
+    config:
+      # OBSERVATION (W5): alerts are recorded, nobody is banned. Remove this
+      # key to block, after reading 24 to 48 h of alerts (OPERATIONS_GUIDE).
+      simulation.yaml: |
+        simulation: true
+      # One hour instead of four: an office shares one public address.
+      profiles.yaml: |
+        name: default_ip_remediation
+        filters:
+          - Alert.Remediation == true && Alert.GetScope() == "Ip"
+        decisions:
+          - type: ban
+            duration: 1h
+        on_success: break
+        ---
+        name: default_range_remediation
+        filters:
+          - Alert.Remediation == true && Alert.GetScope() == "Range"
+        decisions:
+          - type: ban
+            duration: 1h
+        on_success: break
+      parsers:
+        s02-enrich:
+          noah-whitelist.yaml: |
+            name: noah/whitelist
+            description: "Refusals of the plugin, missing previews of Nextcloud"
+            filter: "evt.Meta.service == 'http' && evt.Meta.log_type == 'http_access-log'"
+            whitelist:
+              reason: "NOAH"
+              expression:
+                # Refused by the plugin, no backend reached: without this line a
+                # banned address that insists renews its own ban.
+                - evt.Meta.http_status == '403' && evt.Parsed.traefik_server_url == '-'
+                # The hub's own list looks at query strings, which the access
+                # log drops (T4): the same cases, by path alone.
+                - evt.Meta.http_status == '404' && evt.Meta.http_verb == 'GET' && evt.Meta.http_path matches '^(/index\\.php)?/(core/preview|apps/(files_trashbin|files_versions)/preview|apps/files_sharing/publicpreview|apps/photos/api/v1/preview)(/|$)'
+                - evt.Meta.http_status == '404' && evt.Meta.http_verb == 'GET' && evt.Meta.http_path matches '^/ocs/v2\\.php/apps/text(/public)?/workspace'
+      # $$ keeps Flux from substituting the variable.
+      config.yaml.local: |
+        api:
+          server:
+            auto_registration:
+              enabled: true
+              token: "$${REGISTRATION_TOKEN}"
+              allowed_ranges:
+                - "127.0.0.1/32"
+                - "10.42.0.0/16"
+    lapi:
+      env:
+        # No signal sent, no community blocklist (W6).
+        - name: DISABLE_ONLINE_API
+          value: "true"
+        - name: BOUNCER_KEY_traefik
+          valueFrom:
+            secretKeyRef:
+              name: crowdsec-bouncer
+              key: api-key
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 500Mi
+    agent:
+      acquisition:
+        - namespace: traefik
+          podName: traefik-*
+          program: traefik
+      env:
+        - name: COLLECTIONS
+          value: crowdsecurity/traefik crowdsecurity/nextcloud
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 250Mi

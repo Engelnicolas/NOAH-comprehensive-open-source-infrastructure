@@ -16,6 +16,7 @@ installation see the [Deployment Guide](DEPLOYMENT_GUIDE.md).
 6. [Video meetings (Jitsi)](#video-meetings-jitsi)
 7. [Network baseline](#network-baseline)
 8. [Host firewall](#host-firewall)
+9. [CrowdSec](#crowdsec)
 9. [Common operations](#common-operations)
 10. [SSO](#sso)
 11. [Scaling to HA](#scaling-to-ha)
@@ -53,6 +54,7 @@ gitops/
 │   ├── cert-manager-issuers/   # letsencrypt-prod / -staging ClusterIssuers
 │   ├── external-dns/           # Cloudflare DNS sync
 │   ├── coredns/                # cluster DNS overrides
+│   ├── crowdsec/               # attack detection on the web traffic — optional, off
 │   └── traefik/                # ingress controller (hostPort, 80/443)
 ├── apps/
 │   ├── authentik/              # SSO (HelmRelease; secrets applied out-of-band)
@@ -643,6 +645,47 @@ is temporary: an agent restart enforces the policies again.
 prune them (the node is open again, no agent restart); then set `hostFirewall.enabled:
 false`, which restarts the Cilium agents. In the other order the restart itself is the
 outage.
+
+---
+
+## CrowdSec
+
+Reads Traefik's access log, spots scans and probes, and has Traefik refuse the address for
+one hour. **Off by default, and it starts in observation**: alerts, no ban. Tried on a
+workstation with the real programs, not yet on a cluster (`docs/DESIGN.md`, section W).
+
+```bash
+python3 noah.py setup gitops --domain your-domain.com --with-crowdsec
+python3 noah.py secrets apply        # BEFORE the push: without the Secret, every site answers 404
+git add gitops/ && git commit -m 'feat: enable CrowdSec' && git push
+python3 noah.py cluster verify       # fails if the plugin does not synchronise or no rule is loaded
+```
+
+Traefik restarts: the sites are cut for a moment.
+
+| To | Run |
+|---|---|
+| List alerts | `kubectl -n crowdsec exec deploy/crowdsec-lapi -- cscli alerts list` |
+| List bans | same, `cscli decisions list` |
+| Lift a ban (up to 60 s) | same, `cscli decisions delete --ip <ip>` |
+| Ban by hand (up to 60 s, even in observation) | same, `cscli decisions add --ip <ip> --duration 1h` |
+
+**Start blocking** after 24 to 48 h of normal use (photos, file sync, a call, webmail) without
+a wrong alert: delete the `simulation.yaml` key from `config` in
+`gitops/infrastructure/crowdsec/helmrelease.yaml`, then push. Delete it rather than set it to
+`false`: the agent restarts only when the key disappears. A wrong alert goes into
+`noah-whitelist.yaml`, in the same file.
+
+- The operator's prefix and the pods are never refused: test from another connection.
+- An office shares one public address: a ban there covers everyone.
+- **CrowdSec down lets everything through**; the bans already known stay.
+- Attacks in query strings are not seen: the access log drops them on purpose. Mail, SSH and
+  video media are not covered.
+- After `secrets rotate --service crowdsec --apply`, the old key stays registered: run `cscli
+  bouncers delete traefik` as above, then `kubectl -n crowdsec rollout restart
+  deploy/crowdsec-lapi` and `kubectl -n traefik rollout restart deploy/traefik`.
+
+**Turn it off**: `setup gitops --without-crowdsec`, then push. The alert history goes with it.
 
 ---
 

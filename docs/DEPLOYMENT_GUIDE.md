@@ -111,6 +111,8 @@ Adjust either one with `--with-<app>` or `--without-<app>`: `--profile minimal
 | Stalwart | open by default; `export TF_VAR_mail_enabled=false` when left out |
 | Jitsi | closed by default; `export TF_VAR_meet_enabled=true` when deployed |
 
+- `--with-crowdsec` adds CrowdSec in observation; it is off in both profiles, and never tried
+  on a cluster yet: [CrowdSec](OPERATIONS_GUIDE.md#crowdsec).
 - The choice is kept: a later `setup gitops` without these options changes nothing.
 - **Nextcloud and Stalwart cannot be left out once the cluster is deployed**: `setup gitops`
   refuses, because Flux would delete their data. The choice opens again after

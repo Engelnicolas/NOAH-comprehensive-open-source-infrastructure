@@ -50,7 +50,8 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
-| `gitops/apps-extra/jitsi/` | Jitsi Meet (DESIGN.md J), opt-in; `jitsi_auth.py` turns an Authentik session into a Jitsi token |
+| `gitops/apps-extra/jitsi/` | Jitsi Meet (DESIGN.md J), optional; `jitsi_auth.py` turns an Authentik session into a Jitsi token |
+| `gitops/infrastructure/crowdsec/` | CrowdSec (DESIGN.md W), off by default: a kustomize *Component* that also patches the HelmRelease of Traefik (plugin, middleware) |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
 | `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
 | `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
@@ -167,6 +168,7 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Stalwart / stalwart-cli | v0.16.27 / 1.0.10 | `gitops/apps-extra/stalwart/statefulset.yaml`, `provision-config-job.yaml` |
 | Jitsi (four images, one tag) | stable-11653 | `gitops/apps-extra/jitsi/{prosody,jicofo,jvb,web}.yaml` |
 | coturn | 4.19.2-r0 | `gitops/apps-extra/jitsi/jvb.yaml` |
+| CrowdSec | chart `>=0.24.3 <0.25.0`; Traefik plugin v1.8.5, vendored | `gitops/infrastructure/crowdsec/` (the plugin's SHA-256: `Tests/test_crowdsec.py`) |
 | Provisioning Job image | `python:3.12-slim` | `gitops/**/provision*-job.yaml` |
 | OpenTofu / AWS provider | ≥ 1.10 / ≥ 5.86.0 (lock: 6.73.0) | `Infra/aws/main.tf`, `Infra/aws/.terraform.lock.hcl` (committed) |
 | Python dependencies | floors | `Scripts/utils/requirements.txt` |
@@ -213,6 +215,8 @@ badge at the top of the README).
   as well as `apps-extra/`; Jitsi's, and Nextcloud's pod policy, the same way. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
   (6 December 2026, DESIGN.md open items). No HTTP rule in any policy while it is on: Envoy
   runs on the host, and the host firewall drops the pod's reply (deviation 9).
+- **CrowdSec**: if its plugin, middleware or Secret is missing, Traefik answers 404 on
+  **every** site (measured). They are toggled together; never list one without the others.
 - **Topology C** (machine behind a router): the public address must be fixed, the router
   forwards 80/443 (and mail), and the host usually cannot reach its own public address;
   the hairpin workarounds (CoreDNS rewrite, `/etc/hosts`, local probes) stay on every target.

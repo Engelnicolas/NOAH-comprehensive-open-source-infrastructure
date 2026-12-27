@@ -238,6 +238,10 @@ class NoahSecurityManager:
                 'jvb_auth_password': lambda: self.generate_secure_password(32, include_special=False),
                 'turn_secret': lambda: self.generate_secure_password(48, include_special=False),
             }
+        elif service_name == 'crowdsec':
+            required = {
+                'bouncer_key': lambda: self.generate_secure_password(48, include_special=False),
+            }
         elif service_name == 'backup':
             # One password per application: the credentials of one namespace do
             # not decrypt the backups of the others.

@@ -1,0 +1,63 @@
+---
+# These policies ship with CrowdSec, not with the baseline (W7): on a live
+# cluster the default-deny covers a new namespace at once, while the
+# network-policies stage waits for this one to be ready.
+#
+# enableDefaultDeny is off: on a first install they land BEFORE the baseline, and
+# a policy that only allows CrowdSec would cut Traefik from the Kubernetes API.
+# The denial itself comes from default-deny-all.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: crowdsec
+  namespace: crowdsec
+spec:
+  description: "crowdsec - agent and Traefik to the local API, rules download out"
+  endpointSelector: {}
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  ingress:
+    - fromEndpoints:
+        - {}
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - {}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # Rules and their data files, fetched when a pod starts.
+    - toFQDNs:
+        - matchName: cdn-hub.crowdsec.net
+        - matchName: hub-data.crowdsec.net
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: traefik-to-crowdsec
+  namespace: traefik
+spec:
+  description: "Traefik - decisions from the CrowdSec local API"
+  endpointSelector: {}
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crowdsec
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
