@@ -10,8 +10,8 @@
 # logs "failed to get provider". Kept on every target, harmless where the host
 # does reach its own address (hebergement-ovh-baremetal.md H6).
 #
-# This rewrites just the auth host to the in-cluster nginx-ingress Service. The
-# request then stays inside the cluster; nginx serves the same Let's Encrypt
+# This rewrites just the auth host to the in-cluster Traefik Service. The
+# request then stays inside the cluster; Traefik serves the same Let's Encrypt
 # certificate for auth.${DOMAIN} (SNI is preserved), so TLS still validates and
 # the OIDC issuer string is unchanged (browsers keep using the public URL).
 #
@@ -26,4 +26,4 @@ metadata:
   namespace: kube-system
 data:
   noah-auth.override: |
-    rewrite name exact auth.${DOMAIN} nginx-ingress-ingress-nginx-controller.nginx-ingress.svc.cluster.local
+    rewrite name exact auth.${DOMAIN} traefik.traefik.svc.cluster.local

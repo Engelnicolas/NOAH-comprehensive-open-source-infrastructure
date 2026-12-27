@@ -11,7 +11,7 @@ spec:
   dependsOn:
     # apps provides Authentik (OIDC provisioning target) and the static
     # provisioner-script ConfigMap; infrastructure (transitively) provides the
-    # DNSEndpoint CRD, cert-manager and nginx-ingress.
+    # DNSEndpoint CRD, cert-manager and Traefik.
     - name: apps
   interval: 10m
   path: ./gitops/apps-extra

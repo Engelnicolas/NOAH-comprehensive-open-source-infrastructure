@@ -736,7 +736,7 @@ def run_bootstrap(
     # Seed the operator-declared node public IP (recorded by `setup gitops
     # --node-ip` in the canonical store) so the flux-bootstrap role writes
     # NODE_PUBLIC_IP into cluster-vars and Flux substitutes ${NODE_PUBLIC_IP}
-    # into nginx's publish-status-address at apply time.
+    # into Traefik's ingressEndpoint at apply time.
     from Scripts.security.canonical_store import get_canonical_store
     store = get_canonical_store(ansible_dir.parent)
     declared_ip = store.get_node_public_ip()

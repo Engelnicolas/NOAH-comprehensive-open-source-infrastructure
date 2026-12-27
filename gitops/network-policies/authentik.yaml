@@ -49,8 +49,6 @@ spec:
     # Authentik advertises http:// OIDC issuers and every client rejects them.
     - fromEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:

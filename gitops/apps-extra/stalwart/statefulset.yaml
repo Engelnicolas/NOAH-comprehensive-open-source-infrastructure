@@ -1,8 +1,8 @@
 ---
 # Stalwart mail server, single replica. Mail ports (25/587/465/143/993) bind
-# the node directly via hostPort — nginx-ingress is L7/HTTP-only and the public
+# the node directly via hostPort — Traefik is L7/HTTP-only and the public
 # address may sit behind NAT or a router (same rationale as the hostPort
-# block in gitops/infrastructure/nginx-ingress/helmrelease.yaml). hostPort
+# block in gitops/infrastructure/traefik/helmrelease.yaml). hostPort
 # also means two replicas cannot coexist on one node; a StatefulSet updates
 # pods by delete-then-create, so no maxSurge deadlock is possible.
 apiVersion: apps/v1
@@ -64,7 +64,7 @@ spec:
             # In-cluster notification relay: deliberately no hostPort.
             - name: relay
               containerPort: 2525
-            # webadmin + JMAP: cluster-internal only, exposed via nginx-ingress.
+            # webadmin + JMAP: cluster-internal only, exposed via Traefik.
             - name: http
               containerPort: 8080
           env:

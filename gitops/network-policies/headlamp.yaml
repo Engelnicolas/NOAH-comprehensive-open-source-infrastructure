@@ -14,8 +14,6 @@ spec:
     # redirect_uri that Authentik rejects (redirect_uri_no_match).
     - fromEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
@@ -26,13 +24,9 @@ spec:
     # ingress controller.
     - toEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
-            - port: "443"
-              protocol: TCP
             - port: "8443"
               protocol: TCP
     # Flow 9.

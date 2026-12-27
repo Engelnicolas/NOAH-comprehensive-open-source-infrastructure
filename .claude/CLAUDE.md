@@ -22,7 +22,7 @@ A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
 - **Machine contents**: Ansible (`Ansible/`): K3s, a first Cilium pass, Flux bootstrap,
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
-  from this repository: Cilium, ingress-nginx, cert-manager, external-dns, CoreDNS,
+  from this repository: Cilium, Traefik, cert-manager, external-dns, CoreDNS,
   Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default), Jitsi Meet (opt-in).
 - **Object storage**: Garage on separate machines, out of the cluster's reach.
 

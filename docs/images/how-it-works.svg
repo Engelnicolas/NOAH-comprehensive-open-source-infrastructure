@@ -87,7 +87,7 @@
         <g fill="#E0F7FA">
           <text x="460" y="322">FluxCD</text>
           <text x="592" y="322">Cilium</text>
-          <text x="724" y="322">ingress-nginx</text>
+          <text x="724" y="322">Traefik</text>
           <text x="856" y="322">cert-manager</text>
           <text x="460" y="370">external-dns</text>
           <text x="592" y="370">CoreDNS</text>

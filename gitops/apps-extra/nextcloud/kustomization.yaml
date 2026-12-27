@@ -4,5 +4,6 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - helmrepository.yaml
+  - middleware.yaml
   - helmrelease.yaml
   - provision-job.yaml

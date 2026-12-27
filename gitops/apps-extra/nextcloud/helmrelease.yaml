@@ -31,7 +31,7 @@ spec:
         secretName: nextcloud-app
         usernameKey: admin-username
         passwordKey: admin-password
-      # Reverse-proxy correctness behind nginx-ingress (TLS terminates there).
+      # Reverse-proxy correctness behind Traefik (TLS terminates there).
       configs:
         proxy.config.php: |-
           <?php
@@ -170,18 +170,11 @@ spec:
         memory: 1Gi
     ingress:
       enabled: true
-      className: nginx
+      className: traefik
       annotations:
         cert-manager.io/cluster-issuer: letsencrypt-prod
-        nginx.ingress.kubernetes.io/proxy-body-size: "0"
-        # CalDAV/CardDAV .well-known redirects (Nextcloud requirement).
-        nginx.ingress.kubernetes.io/server-snippet: |-
-          location = /.well-known/carddav {
-            return 301 $scheme://$host/remote.php/dav;
-          }
-          location = /.well-known/caldav {
-            return 301 $scheme://$host/remote.php/dav;
-          }
+        # CalDAV/CardDAV .well-known redirects (middleware.yaml).
+        traefik.ingress.kubernetes.io/router.middlewares: nextcloud-dav-redirect@kubernetescrd
       tls:
         - secretName: nextcloud-tls
           hosts: ["nextcloud.${DOMAIN}"]

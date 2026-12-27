@@ -1,6 +1,6 @@
 """Issues a Jitsi token to a user Authentik has signed in (DESIGN.md J6).
 
-nginx-ingress puts /auth/login behind Authentik and passes the identity in the
+Traefik puts /auth/login behind Authentik and passes the identity in the
 X-authentik-* headers. This service signs a token for the ONE room asked for and
 sends the browser back to it. Standard library only: nothing to download.
 """

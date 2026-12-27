@@ -1,6 +1,6 @@
 ---
 # TLS certificate for the mail protocols themselves (SMTPS 465, IMAPS 993,
-# STARTTLS) — terminated by Stalwart, not nginx. Issued via dns01 (the
+# STARTTLS) — terminated by Stalwart, not Traefik. Issued via dns01 (the
 # letsencrypt-prod ClusterIssuer uses Cloudflare), so no HTTP exposure is
 # needed. Mounted into the pod at /opt/stalwart/tls and referenced by the
 # [certificate."default"] block in config.toml.

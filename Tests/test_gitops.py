@@ -344,12 +344,12 @@ class TestSetupGitopsInPlace:
     def _run(self, project_root, node_public_ip=None, with_stalwart=True):
         from Scripts.gitops import gitops_init
 
-        hr_dir = project_root / "gitops" / "infrastructure" / "nginx-ingress"
+        hr_dir = project_root / "gitops" / "infrastructure" / "traefik"
         hr_dir.mkdir(parents=True)
         hr = hr_dir / "helmrelease.yaml"
         hr.write_text(
             "host: auth.${DOMAIN}\n"
-            "publish-status-address: ${NODE_PUBLIC_IP}\n"
+            "ip: ${NODE_PUBLIC_IP}\n"
         )
 
         # setup_gitops toggles the Stalwart entry here.

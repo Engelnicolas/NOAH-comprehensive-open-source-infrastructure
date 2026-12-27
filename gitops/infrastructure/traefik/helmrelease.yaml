@@ -1,0 +1,97 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: traefik
+  namespace: traefik
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: traefik
+      version: '>=43.4.0 <44.0.0'
+      sourceRef:
+        kind: HelmRepository
+        name: traefik
+        namespace: flux-system
+      interval: 1h
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  values:
+    ingressClass:
+      name: traefik
+      isDefaultClass: false
+    global:
+      checkNewVersion: false
+      # Drop client headers such as X_authentik_username: some applications read
+      # them as X-authentik-username, which only Authentik may set.
+      aliasHeadersStrategy: delete
+    # hostPort binds :80/:443 on the node, so two controller pods cannot coexist
+    # on a single node: the old pod goes before the new one starts.
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 0
+        maxUnavailable: 1
+    service:
+      spec:
+        type: ClusterIP
+    providers:
+      kubernetesIngress:
+        # /outpost.goauthentik.io must not match /outpost.goauthentik.io-other.
+        strictPrefixMatching: true
+        # With a ClusterIP Service there is no LoadBalancer address to write into
+        # each Ingress' status: publish the node's public IP, which external-dns
+        # turns into DNS records. ${NODE_PUBLIC_IP} is substituted by Flux
+        # postBuild from the cluster-vars ConfigMap.
+        publishedService:
+          enabled: false
+        ingressEndpoint:
+          ip: ${NODE_PUBLIC_IP}
+    ports:
+      # Bind the node's :80/:443 directly, so traffic to the public address is
+      # delivered whatever the topology: address on the interface (A), 1:1 NAT as
+      # on AWS (B), port forwarding behind a router (C). Client-sent
+      # X-Forwarded-* headers are not trusted (Traefik's default).
+      web:
+        hostPort: 80
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+      websecure:
+        hostPort: 443
+        # Ingresses go to this entry point only, not to the metrics one as well.
+        asDefault: true
+        http:
+          middlewares:
+            - traefik-hsts@kubernetescrd
+        transport:
+          respondingTimeouts:
+            # Time to receive a whole request, body included. The default (60s)
+            # cuts large uploads to Nextcloud.
+            readTimeout: 3600s
+    accessLog:
+      enabled: true
+      fields:
+        # Query strings carry tokens (Jitsi sign-in, OIDC codes).
+        queryParameters:
+          defaultMode: drop
+    extraObjects:
+      - apiVersion: traefik.io/v1alpha1
+        kind: Middleware
+        metadata:
+          name: hsts
+          namespace: traefik
+        spec:
+          headers:
+            stsSeconds: 31536000
+            stsIncludeSubdomains: true

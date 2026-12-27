@@ -49,7 +49,7 @@ metadata:
   name: hubble-ui
   namespace: kube-system
 spec:
-  description: "Hubble UI - served by nginx-ingress, reads from hubble-relay"
+  description: "Hubble UI - served by Traefik, reads from hubble-relay"
   endpointSelector:
     matchLabels:
       k8s-app: hubble-ui
@@ -58,8 +58,6 @@ spec:
     # has Envoy, on the host, open the connection, and the host firewall
     # takes the pod's SYN-ACK for a new inbound flow (DESIGN.md deviation 9).
     - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
@@ -124,11 +122,9 @@ spec:
   ingress:
     # Flow 4 - pod port 8080 (the Service port is 80). L4 only, like flow 3
     # (DESIGN.md deviation 9). The proxy forwards every path; what keeps it to
-    # /outpost.goauthentik.io/ is nginx-ingress, which only routes that
-    # prefix here (auth-url, cilium-outpost Ingress).
+    # /outpost.goauthentik.io/ is Traefik, which only routes that
+    # prefix here (`authentik` middleware, cilium-outpost Ingress).
     - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:

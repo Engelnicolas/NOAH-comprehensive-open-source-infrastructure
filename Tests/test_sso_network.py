@@ -35,7 +35,6 @@ import pytest
 import subprocess
 from pathlib import Path
 from typing import Tuple
-from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -187,10 +186,8 @@ class SSONetworkTester:
         except Exception:
             annotations = {}
 
-        required_annotation = 'nginx.ingress.kubernetes.io/auth-url'
-        auth_url_path_segments = urlparse(annotations.get(required_annotation, '')).path.split('/')
-        has_outpost_segment = any(segment == 'outpost.goauthentik.io' for segment in auth_url_path_segments)
-        if required_annotation in annotations and has_outpost_segment:
+        required_annotation = 'traefik.ingress.kubernetes.io/router.middlewares'
+        if 'kube-system-authentik@kubernetescrd' in annotations.get(required_annotation, '').split(','):
             self._status('OK', 'Hubble UI ingress has Authentik forward-auth annotations')
             self.results['hubble'].append(('ingress_annotations', True, annotations[required_annotation]))
             return True

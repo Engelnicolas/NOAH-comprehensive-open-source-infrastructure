@@ -196,9 +196,31 @@ class TestAllowRules:
                 continue
             for rule in policy['spec'].get('ingress', []):
                 sources = [s.get('matchLabels', {}) for s in rule.get('fromEndpoints', [])]
-                if {'k8s:io.kubernetes.pod.namespace': 'nginx-ingress'} in sources:
+                if {'k8s:io.kubernetes.pod.namespace': 'traefik'} in sources:
                     for tp in rule.get('toPorts', []):
                         assert 'http' not in tp.get('rules', {}), policy['metadata']['name']
+
+
+class TestTraefik:
+    def test_flows_to_the_controller_use_its_pod_port(self):
+        """The Service port is 443, the pod listens on 8443 (N6)."""
+        seen = 0
+        for policy in _all_policies():
+            for rule in policy['spec'].get('egress', []):
+                for dest in rule.get('toEndpoints', []):
+                    if dest.get('matchLabels', {}).get('k8s:io.kubernetes.pod.namespace') == 'traefik':
+                        assert _ports(rule) == ['8443'], policy['metadata']['name']
+                        seen += 1
+        assert seen
+
+    def test_what_nginx_did_by_default_is_explicit(self):
+        values = yaml.safe_load((REPO_ROOT / 'gitops/infrastructure/traefik/helmrelease.yaml')
+                                .read_text())['spec']['values']
+        websecure = values['ports']['websecure']
+        assert websecure['transport']['respondingTimeouts']['readTimeout'] == '3600s'
+        assert websecure['http']['middlewares'] == ['traefik-hsts@kubernetescrd']
+        assert values['global']['aliasHeadersStrategy'] == 'delete'
+        assert values['accessLog']['fields']['queryParameters']['defaultMode'] == 'drop'
 
 
 class TestStalwartRelay:
@@ -266,13 +288,18 @@ class TestCiliumHelmRelease:
 
     def test_gui_is_only_exposed_through_the_auth_proxy(self, values):
         assert values['hubble']['ui']['ingress']['enabled'] is False
-        ingress = yaml.safe_load(
-            (REPO_ROOT / 'gitops/apps/cilium-auth/cilium-ingress.yaml').read_text())
+        docs = {(d['kind'], d['metadata']['name']): d
+                for d in _docs(REPO_ROOT / 'gitops/apps/cilium-auth/cilium-ingress.yaml')}
+        ingress = docs['Ingress', 'cilium-ui']
         assert ingress['spec']['rules'][0]['host'] == 'cilium.${DOMAIN}'
-        assert 'nginx.ingress.kubernetes.io/auth-url' in ingress['metadata']['annotations']
+        assert ingress['metadata']['annotations'][
+            'traefik.ingress.kubernetes.io/router.middlewares'] == (
+            'kube-system-no-cache@kubernetescrd,kube-system-authentik@kubernetescrd')
+        auth = docs['Middleware', 'authentik']['spec']['forwardAuth']
+        assert auth['address'].endswith('/outpost.goauthentik.io/auth/traefik')
         # A cached page loops on redirected API calls instead of signing in.
-        snippet = ingress['metadata']['annotations']['nginx.ingress.kubernetes.io/configuration-snippet']
-        assert """more_set_headers -t 'text/html' \"Cache-Control: no-store\";""" in snippet
+        assert docs['Middleware', 'no-cache']['spec']['headers'][
+            'customResponseHeaders'] == {'Cache-Control': 'no-cache'}
         # The backend stays the chart-managed Service: only the exposure is renamed.
         backend = ingress['spec']['rules'][0]['http']['paths'][0]['backend']['service']
         assert backend['name'] == 'hubble-ui'

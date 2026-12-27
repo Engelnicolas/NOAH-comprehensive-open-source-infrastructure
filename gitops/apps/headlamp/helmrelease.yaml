@@ -48,7 +48,7 @@ spec:
         value: openid profile email
     ingress:
       enabled: true
-      ingressClassName: nginx
+      ingressClassName: traefik
       hosts:
         - host: "headlamp.${DOMAIN}"
           paths:

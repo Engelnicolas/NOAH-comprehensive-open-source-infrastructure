@@ -60,7 +60,7 @@ issuers, applications, extra applications. Application secrets are rendered from
 encrypted store and applied directly, never committed.
 
 **Every web application signs in through Authentik.** external-dns publishes each
-hostname in Cloudflare, cert-manager obtains its certificate, and ingress-nginx serves it
+hostname in Cloudflare, cert-manager obtains its certificate, and Traefik serves it
 on the node's ports 80 and 443. Applications that need object storage get one S3 key per
 bucket on Garage, over TLS; granting write in Garage grants delete, which is why the
 Garage nodes keep ZFS snapshots the cluster cannot touch.
@@ -72,7 +72,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **K3s** | Kubernetes, embedded etcd | v1.30.5+k3s1 |
 | **Cilium** | eBPF CNI, Hubble network observability, host firewall | chart 1.20.x (`>=1.20.4 <1.21.0`, bounded while the host firewall is on) |
 | **FluxCD** | GitOps reconciliation | v2.10.2 |
-| **ingress-nginx** | L7 ingress on the node's :80/:443 (`hostPort`) | chart ≥ 4.15.1 |
+| **Traefik** | L7 ingress on the node's :80/:443 (`hostPort`) | v3.8, chart ≥ 43.4.0 |
 | **cert-manager** | Let's Encrypt certificates | chart ≥ 1.21.3 |
 | **external-dns** | Cloudflare DNS records | chart ≥ 1.23.0 |
 | **Authentik** | SSO, OIDC and forward-auth provider | chart ≥ 2026.8.5 |

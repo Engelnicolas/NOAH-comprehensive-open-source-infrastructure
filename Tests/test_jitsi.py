@@ -146,16 +146,16 @@ class TestManifests:
         policy = next(d for d in docs("networkpolicy.yaml") if d["metadata"]["name"] == "jitsi-auth")
         (rule,) = policy["spec"]["ingress"]
         assert rule["fromEndpoints"] == [
-            {"matchLabels": {"k8s:io.kubernetes.pod.namespace": ns}}
-            for ns in ("nginx-ingress", "traefik")]
+            {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "traefik"}}]
 
     def test_only_sign_in_is_behind_authentik(self):
         gated = {i["spec"]["rules"][0]["http"]["paths"][0]["path"]:
-                 "nginx.ingress.kubernetes.io/auth-url" in i["metadata"].get("annotations", {})
-                 for i in docs("ingress.yaml")}
+                 i["metadata"].get("annotations", {}).get(
+                     "traefik.ingress.kubernetes.io/router.middlewares") == "jitsi-authentik@kubernetescrd"
+                 for i in docs("ingress.yaml") if i["kind"] == "Ingress"}
         assert gated == {"/": False, "/auth/login": True, "/outpost.goauthentik.io": False}
 
     def test_the_url_carrying_the_token_is_not_logged(self):
         main = next(i for i in docs("ingress.yaml") if i["metadata"]["name"] == "jitsi")
         assert main["metadata"]["annotations"][
-            "nginx.ingress.kubernetes.io/enable-access-log"] == "false"
+            "traefik.ingress.kubernetes.io/router.observability.accesslogs"] == "false"

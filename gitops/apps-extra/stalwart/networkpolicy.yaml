@@ -36,8 +36,6 @@ spec:
     # Web console through the ingress - pod port 8080 (the Service port is 80).
     - fromEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
@@ -75,13 +73,9 @@ spec:
     # Server-side OIDC: CoreDNS rewrites auth.<domain> to the ingress controller.
     - toEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: nginx-ingress
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
-            - port: "443"
-              protocol: TCP
             - port: "8443"
               protocol: TCP
 ---
@@ -109,25 +103,6 @@ spec:
       toPorts:
         - ports:
             - port: "6443"
-              protocol: TCP
----
-# Egress side of the web console flow, in the controller's namespace.
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: ingress-to-stalwart
-  namespace: nginx-ingress
-spec:
-  description: "ingress-nginx to the Stalwart web console"
-  endpointSelector: {}
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: stalwart
-            app: stalwart
-      toPorts:
-        - ports:
-            - port: "8080"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2

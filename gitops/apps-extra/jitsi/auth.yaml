@@ -1,6 +1,6 @@
 ---
 # Turns an Authentik session into a Jitsi token (DESIGN.md J6). It trusts the
-# X-authentik-* headers: the network policy lets nginx-ingress alone reach it.
+# X-authentik-* headers: the network policy lets Traefik alone reach it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

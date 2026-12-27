@@ -47,7 +47,7 @@ _ADMIN_SERVICES: tuple[tuple[str, str, str, str, str | None], ...] = (
 def _resolve_node_ip() -> tuple[str | None, str]:
     """Resolve the node IP fronting the cluster, with a resolution status.
 
-    nginx-ingress binds the node's :80/:443 via hostPort (service is ClusterIP),
+    Traefik binds the node's :80/:443 via hostPort (service is ClusterIP),
     so the external entry point is the node's IP (the EC2 EIP), not a
     LoadBalancer status. Prefer ExternalIP, fall back to InternalIP.
     """

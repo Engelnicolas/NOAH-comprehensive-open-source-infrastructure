@@ -63,7 +63,7 @@
         done
         
         # Delete all pods in NOAH-related namespaces
-        for ns in identity monitoring ingress-nginx cilium-system; do
+        for ns in identity monitoring traefik cilium-system; do
           echo "Force deleting all pods in namespace: $ns"
           kubectl get pods -n "$ns" -o name 2>/dev/null | \
           xargs -r kubectl delete -n "$ns" --force --grace-period=0 || true

@@ -1,0 +1,12 @@
+---
+# CalDAV/CardDAV .well-known redirects (Nextcloud requirement).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: dav-redirect
+  namespace: nextcloud
+spec:
+  redirectRegex:
+    regex: ^https?://[^/]+/\.well-known/(cal|card)dav$
+    replacement: https://nextcloud.${DOMAIN}/remote.php/dav
+    permanent: true

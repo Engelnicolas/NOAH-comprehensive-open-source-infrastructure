@@ -779,7 +779,7 @@ def setup_gitops(
     re-filling so re-runs with different domains or rotated secrets work cleanly.
 
     When `node_public_ip` is provided, the ${NODE_PUBLIC_IP} placeholder (used by
-    nginx-ingress' publish-status-address) is substituted too, so external-dns
+    Traefik's ingressEndpoint) is substituted too, so external-dns
     publishes DNS records pointing at the node's fixed public IP.
 
     `with_stalwart` (on by default) puts the mail server in the Flux

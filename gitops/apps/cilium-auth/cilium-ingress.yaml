@@ -1,6 +1,41 @@
 ---
-# Cilium GUI (Hubble UI) ingress at cilium.${DOMAIN}, gated by Authentik's outpost via the
-# `auth_request` annotation. Without this ingress, Hubble UI has no
+# Asks Authentik on every request. Without a session, the answer is a redirect to
+# the sign-in page, handed to the browser as is. In forward_single mode the
+# embedded outpost matches the provider on the APPLICATION host (external_host =
+# cilium.${DOMAIN}), which cilium-auth-proxy sets; its /start and /callback pages
+# are served by the cilium-outpost Ingress, without this check.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: authentik
+  namespace: kube-system
+spec:
+  forwardAuth:
+    address: http://cilium-auth-proxy.kube-system.svc.cluster.local/outpost.goauthentik.io/auth/traefik
+    trustForwardHeader: false
+    authResponseHeaders:
+      - X-authentik-username
+      - X-authentik-groups
+      - X-authentik-email
+      - X-authentik-name
+      - X-authentik-uid
+---
+# The browser may keep the pages, but must check them again before every use
+# (no-cache), hence go through Authentik. A browser that showed a cached Hubble UI
+# without asking, after the session ended, looped on its API calls, each
+# redirected to the outpost, and never reached the sign-in page.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: no-cache
+  namespace: kube-system
+spec:
+  headers:
+    customResponseHeaders:
+      Cache-Control: no-cache
+---
+# Cilium GUI (Hubble UI) ingress at cilium.${DOMAIN}, gated by Authentik's outpost
+# through the `authentik` middleware. Without this ingress, Hubble UI has no
 # external entry point — Cilium's chart-level ingress is disabled.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -9,24 +44,9 @@ metadata:
   namespace: kube-system
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    nginx.ingress.kubernetes.io/auth-url: "http://cilium-auth-proxy.kube-system.svc.cluster.local/outpost.goauthentik.io/auth/nginx"
-    # Points at the APPLICATION host, not auth.${DOMAIN}: in forward_single mode
-    # the embedded outpost serves /outpost.goauthentik.io/* per application
-    # domain (matched by the provider's external_host = cilium.${DOMAIN}). On
-    # auth.${DOMAIN} no proxy provider matches, so /start there returns 404 even
-    # for an authenticated user. The cilium-outpost Ingress routes these paths
-    # (unauthenticated) to the outpost. Base URL only, no query string:
-    # ingress-nginx (>=1.9, CVE-2023-5044) rejects auth-signin values containing
-    # nginx runtime vars, and appends ?rd=<original-url> itself (buildAuthSignURL).
-    nginx.ingress.kubernetes.io/auth-signin: "https://cilium.${DOMAIN}/outpost.goauthentik.io/start"
-    nginx.ingress.kubernetes.io/auth-response-headers: "X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
-    # Never cache the HTML page. A browser that showed a cached Hubble UI after
-    # the session ended looped on its API calls, each redirected to the
-    # outpost, and never reached the sign-in page. JS and CSS stay cacheable.
-    nginx.ingress.kubernetes.io/configuration-snippet: |
-      more_set_headers -t 'text/html' "Cache-Control: no-store";
+    traefik.ingress.kubernetes.io/router.middlewares: kube-system-no-cache@kubernetescrd,kube-system-authentik@kubernetescrd
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "cilium.${DOMAIN}"
       http:

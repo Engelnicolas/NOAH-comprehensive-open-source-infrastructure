@@ -100,13 +100,13 @@ class ConfigLoader:
                 'tls_enabled': True,
                 'ingress_enabled': True
             },
-            'nginx-ingress': {
+            'traefik': {
                 'default_subdomain': '',
-                'namespace': 'ingress-nginx',
+                'namespace': 'traefik',
                 'port': 80,
                 'https_port': 443,
                 'tls_enabled': False,
-                'ingress_enabled': False  # nginx-ingress IS the controller, not a backend service
+                'ingress_enabled': False  # Traefik IS the controller, not a backend service
             }
         }
     
@@ -224,8 +224,7 @@ class ConfigLoader:
             'enabled': True,
             'className': self.get('NOAH_INGRESS_CLASS', 'cilium'),
             'annotations': {
-                'cert-manager.io/cluster-issuer': 'letsencrypt-prod',
-                'nginx.ingress.kubernetes.io/ssl-redirect': 'true' if service_config.get('tls_enabled') else 'false'
+                'cert-manager.io/cluster-issuer': 'letsencrypt-prod'
             },
             'hosts': [{
                 'host': fqdn,

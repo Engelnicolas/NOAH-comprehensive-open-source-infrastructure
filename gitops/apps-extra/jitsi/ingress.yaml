@@ -8,12 +8,9 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     # The browser comes back from sign-in with its token in the URL.
-    nginx.ingress.kubernetes.io/enable-access-log: "false"
-    # XMPP over WebSocket stays open for the whole meeting.
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    traefik.ingress.kubernetes.io/router.observability.accesslogs: "false"
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "meet.${DOMAIN}"
       http:
@@ -29,20 +26,33 @@ spec:
     - secretName: meet-tls
       hosts: ["meet.${DOMAIN}"]
 ---
-# Organiser sign-in, behind Authentik. Same annotations, for the same reasons, as
-# gitops/apps/cilium-auth/cilium-ingress.yaml. nginx sets the X-authentik-*
-# headers from Authentik's answer, overwriting any the client sent.
+# Asks Authentik on every request. Same shape, for the same reasons, as
+# gitops/apps/cilium-auth/cilium-ingress.yaml. Traefik sets the X-authentik-*
+# headers from Authentik's answer, removing any the client sent.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: authentik
+  namespace: jitsi
+spec:
+  forwardAuth:
+    address: http://jitsi-auth-proxy.jitsi.svc.cluster.local/outpost.goauthentik.io/auth/traefik
+    trustForwardHeader: false
+    authResponseHeaders:
+      - X-authentik-username
+      - X-authentik-name
+      - X-authentik-uid
+---
+# Organiser sign-in, behind Authentik.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: jitsi-login
   namespace: jitsi
   annotations:
-    nginx.ingress.kubernetes.io/auth-url: "http://jitsi-auth-proxy.jitsi.svc.cluster.local/outpost.goauthentik.io/auth/nginx"
-    nginx.ingress.kubernetes.io/auth-signin: "https://meet.${DOMAIN}/outpost.goauthentik.io/start"
-    nginx.ingress.kubernetes.io/auth-response-headers: "X-authentik-username,X-authentik-name,X-authentik-uid"
+    traefik.ingress.kubernetes.io/router.middlewares: jitsi-authentik@kubernetescrd
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "meet.${DOMAIN}"
       http:
@@ -65,7 +75,7 @@ metadata:
   name: jitsi-outpost
   namespace: jitsi
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "meet.${DOMAIN}"
       http:

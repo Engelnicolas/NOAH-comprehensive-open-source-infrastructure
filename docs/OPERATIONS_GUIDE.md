@@ -53,7 +53,7 @@ gitops/
 │   ├── cert-manager-issuers/   # letsencrypt-prod / -staging ClusterIssuers
 │   ├── external-dns/           # Cloudflare DNS sync
 │   ├── coredns/                # cluster DNS overrides
-│   └── nginx-ingress/          # ingress controller (hostPort, 80/443)
+│   └── traefik/                # ingress controller (hostPort, 80/443)
 ├── apps/
 │   ├── authentik/              # SSO (HelmRelease; secrets applied out-of-band)
 │   ├── headlamp/               # cluster UI (OIDC via Authentik)
@@ -70,7 +70,7 @@ The Flux reconciliation root lives at the repo root in `clusters/production/`
 `apps-extra.yaml`, `network-policies.yaml`, `noah-source.yaml`). Order is enforced with `dependsOn`:
 
 ```
-external-dns → cert-manager → cilium → nginx-ingress
+external-dns → cert-manager → cilium → traefik
             → authentik → cilium-auth
                         → headlamp
                         → apps-extra (nextcloud, stalwart when opted in)
@@ -687,6 +687,39 @@ python3 noah.py flux logs -f    # live tail across controllers
 python3 noah.py cluster status  # nodes + etcd + Flux roll-up
 ```
 
+### Switch a live cluster from ingress-nginx to Traefik
+
+Only for a cluster deployed before the switch; a new one starts with Traefik. The web
+applications are down from the moment nginx stops until Flux has gone through `apps` and
+`apps-extra`: allow ten minutes. Mail ports and calls in progress are not affected.
+
+Two commits, **pushed one after the other**. The network policies are applied last, and
+Traefik cannot start without its own: in one push, Flux would wait for it forever.
+
+```bash
+git log --oneline --grep='ingress'          # "prepare the switch", then "replace ingress-nginx"
+git push origin <prepare>:main              # nginx still serves; its pod restarts once
+flux get kustomizations                     # wait for network-policies at that revision
+kubectl -n traefik get cnp                  # ingress-controller must be listed
+kubectl get validatingwebhookconfigurations # no nginx entry left
+git push origin <replace>:main
+```
+
+Then check that nothing is left of nginx, and that no DNS record moved:
+
+```bash
+kubectl get ns nginx-ingress; kubectl get ingressclass,clusterrole,clusterrolebinding | grep nginx
+kubectl get ingress -A                      # class traefik, the node's public address
+kubectl -n external-dns logs deploy/external-dns --since=15m | grep -i delete
+```
+
+To go back, revert the second commit only and push. nginx then lacks its own policy, for
+the same reason: once Flux has created its namespace again, apply it by hand.
+
+```bash
+kubectl apply -f gitops/network-policies/nginx-ingress.yaml
+```
+
 ### Tune the reconciliation cadence
 
 The default `interval: 10m` suits most workloads. Drop it on a specific
@@ -710,7 +743,7 @@ it is idempotent and there is no manual Authentik step. The bootstrap admin is
 | Service | Mechanism | Authentik provider | Notes |
 |---|---|---|---|
 | Headlamp | OIDC, confidential | `headlamp-oidc` | callback `/oidc-callback`; no cluster-admin binding by default, so a "Forbidden" view before sign-in is expected |
-| Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled; its HTML is served `Cache-Control: no-store`, so an expired session always comes back to the sign-in page |
+| Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled; everything is served `Cache-Control: no-cache`: the browser checks its copy before each use, so an expired session always comes back to the sign-in page |
 | Nextcloud | OIDC, confidential (`user_oidc`) | `nextcloud-oidc` | local `admin` stays as break-glass |
 | Stalwart | OIDC, **public** (PKCE) | `stalwart-oidc` | web interface callbacks `/admin/oauth/callback` and `/account/oauth/callback`; tokens also accepted over IMAP/SMTP (OAUTHBEARER) and JMAP |
 | Jitsi *(opt-in)* | forward-auth (proxy provider) on `/auth/login` only | `jitsi-proxy` | `jitsi-auth` turns the session into a Jitsi token; guests do not sign in |

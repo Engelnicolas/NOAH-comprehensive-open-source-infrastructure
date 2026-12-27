@@ -200,7 +200,7 @@ def _all_ready(ks_rows: list[Row], hr_rows: list[Row]) -> bool:
 
 def _node_internal_ips() -> list[str]:
     """Node InternalIPs via kubectl — the DNS-independent connect targets for the
-    URL probe. nginx binds the node's :443 (hostPort), so these reach the same
+    URL probe. Traefik binds the node's :443 (hostPort), so these reach the same
     ingress as the public hostname, yet unlike the public address they're
     reachable from the node itself (behind 1:1 NAT or a router there is no
     hairpin to the host's own public address)."""
@@ -229,7 +229,7 @@ def _status_code(status_line: str) -> int | None:
 def _probe_host(host: str, connect_ips: list[str], timeout: int) -> tuple[bool, str]:
     """Probe https://host without DNS: connect to each candidate node-local IP in
     turn, always presenting `host` for SNI + the HTTP Host header so TLS validates
-    against the service's Let's Encrypt cert and nginx routes by vhost. Returns
+    against the service's Let's Encrypt cert and Traefik routes by vhost. Returns
     (reachable, detail).
 
     Any HTTP status (200/302/401/…) means the ingress + app are serving → reachable;

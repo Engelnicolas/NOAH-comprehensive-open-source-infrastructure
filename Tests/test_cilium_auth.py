@@ -23,7 +23,7 @@ Hubble UI Auth Integration Test
 Tests the Hubble UI deployment (from the Cilium chart) and the Authentik
 forward-auth integration that gates external access — i.e. the path
 covered by gitops/apps/cilium-auth/ (provisioner Job + ingress with
-nginx auth-url annotations).
+Traefik middleware annotation).
 """
 
 import importlib.util
@@ -144,8 +144,7 @@ class CiliumAuthTester:
 
         annotations = ing.get('metadata', {}).get('annotations', {}) or {}
         required = (
-            'nginx.ingress.kubernetes.io/auth-url',
-            'nginx.ingress.kubernetes.io/auth-signin',
+            'traefik.ingress.kubernetes.io/router.middlewares',
             'cert-manager.io/cluster-issuer',
         )
         missing = [a for a in required if a not in annotations]

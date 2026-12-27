@@ -92,6 +92,7 @@ the baseline is **enforced** since 27 December 2026.
 | **N8** | Any change adding a data path ships its allow rule in the same change | The baseline is a permanent constraint, not a finished lot |
 | **N9** | `bpf.masquerade` stays `false` while Garage egresses through the compute node | With kube-proxy replacement it enables eBPF host routing, which bypasses netfilter: Garage NAT would stop with no signal |
 | **N10** | Pod range `10.42.0.0/16`, set identically in the Ansible preflight and the HelmRelease | The chart default `10.0.0.0/8` contains the VPC; cannot change on a live cluster |
+| **N11** | The ingress controller is **Traefik** (27 December 2026), with standard Ingress objects and its `Middleware` for the rest | ingress-nginx got its last release in March 2026, no security fix since, and CrowdSec no longer supports it. What nginx did by default is explicit: HSTS, client headers with underscores dropped, request read time above 60 s (large uploads). Client-sent `X-Forwarded-*` are no longer trusted |
 
 Policies for Stalwart live in `gitops/apps-extra/stalwart/`, not in the baseline: a policy
 for an absent namespace would fail the whole Kustomization.
@@ -188,11 +189,11 @@ acceptance criteria (AJ) and the open questions (QJ). Built and first deployed o
 | **J1** | Jitsi Meet | Closest to Google Meet; Apache 2.0; no state without recording |
 | **J2** | Own manifests, not the community chart | The chart exposes the bridge through `NodePort` or `LoadBalancer`, which NOAH refuses (test T5) |
 | **J3** | Opt-in: `setup gitops --with-jitsi`, `TF_VAR_meet_enabled=true`. Without the option, `setup gitops` keeps the current choice | Off until AJ1-AJ11 pass |
-| **J4** | Media on `hostPort` UDP 10000, announced as `${NODE_PUBLIC_IP}` | Same model as nginx-ingress and Stalwart; first UDP `hostPort` of the project (QJ2) |
+| **J4** | Media on `hostPort` UDP 10000, announced as `${NODE_PUBLIC_IP}` | Same model as Traefik and Stalwart; first UDP `hostPort` of the project (QJ2) |
 | **J5** | No third party at run time: no STUN server, no Gravatar, calls between two people stay on the bridge; no pod may reach `world` | A third party that sees participants' addresses is in the path |
 | **J6** | Organisers sign in through Authentik (forward-auth); `jitsi-auth` signs a token for one room and one hour; guests join by link once an organiser has opened the room | Same accounts and session as Nextcloud and mail. No LDAP: Jitsi would ask for the password itself, which bypasses Authentik's session and second factor |
 | **J7** | TURN relay (coturn) for networks that block UDP, TLS on TCP 5349 only, **inside the bridge's pod**: every destination is denied but the pod's own address | A participant chooses where a relay sends: anywhere else, it is a path to the metadata service, to Garage and to the pods. In the same pod the limit is one exact address and does not depend on the baseline being in enforce |
-| **J11** | No relay on 443, which ingress-nginx holds | Networks that let out 443 only still cannot join; it takes a second public address (QJ8) |
+| **J11** | No relay on 443, which Traefik holds | Networks that let out 443 only still cannot join; it takes a second public address (QJ8) |
 | **J8** | No recording, no telephony, no transcription | Keeps Jitsi without vital state |
 | **J9** | One tag for the four images | Upstream tests them together only |
 | **J10** | No persistence, Prosody included | Its two technical accounts are re-created at each start |
@@ -287,7 +288,7 @@ deployment of the network baseline.
    crash-loops. The range `>=2026.8.5 <2027.0.0` admitted it.
 2. **No L7 rule in front of Authentik.** Envoy rewrites `X-Forwarded-Proto` to `http`, so
    Authentik advertised `http://` OIDC issuers and every client rejected them. The
-   nginx-ingress to Authentik flow is L4. Rule: **no L7 policy on a flow whose backend
+   ingress controller to Authentik flow is L4. Rule: **no L7 policy on a flow whose backend
    derives URLs from forwarded headers.**
 3. **The forward-auth proxy re-resolves Authentik at request time** (`resolver`), and its
    configuration is a hashed ConfigMap so an edit rolls the pod. A recreated Service had
@@ -306,13 +307,13 @@ deployment of the network baseline.
    before its "no staged layout change" branch; the pipeline now ends in `|| true`.
 8. **No L7 rule in front of Headlamp either** (6 December 2026). Deviation 2 again:
    behind Envoy, Headlamp built an `http://` OIDC `redirect_uri` and Authentik answered
-   `redirect_uri_no_match`. The nginx-ingress to Headlamp flow is L4.
+   `redirect_uri_no_match`. The ingress controller to Headlamp flow is L4.
 9. **No HTTP rule at all while the host firewall is on** (6 December 2026). On an HTTP
    flow, Envoy runs on the host and opens the connection to the pod; the host firewall
    took the pod's SYN-ACK for a new inbound flow (`action audit`, `match none`), so
    enforce would have cut the Cilium GUI sign-in. Flows 3, 4 and 5 (Hubble UI and the
    forward-auth chain) are L4. The `/outpost.goauthentik.io/` restriction now rests on
-   nginx-ingress routing only that prefix to the proxy. DNS rules (agent proxy) produced
+   the ingress controller routing only that prefix to the proxy. DNS rules (agent proxy) produced
    no such verdict and stay.
 10. **Destroy through OpenTofu only** (6 December 2026). The instances were terminated
     from the console before `garage infra destroy`; at refresh OpenTofu dropped them from
@@ -341,6 +342,9 @@ deployment of the network baseline.
 
 ## Open items
 
+- **Traefik** (N11): tested on 27 December 2026 against a real K3s API with simulated
+  applications; never run on a cluster. The switch itself (two pushes, Operations Guide)
+  is untested.
 - **Baseline**: phase 3 (enforce) done on 27 December 2026 on OVHcloud, after a 10-minute
   recording under provoked traffic instead of the planned 24-48 h: certificate renewal, an
   interactive sign-in and a Jitsi call were not in it. Next: phase 5 (`toFQDNs`).

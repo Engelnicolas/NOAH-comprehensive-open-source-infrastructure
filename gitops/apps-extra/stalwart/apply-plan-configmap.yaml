@@ -120,7 +120,7 @@ data:
         # the singleton refuses to validate without it.
         {"@type": "update", "object": "SystemSettings",
          "value": {"defaultHostname": f"mail.{DOMAIN}", "defaultDomainId": "#dom0"}},
-        # The web UI is only reached through ingress-nginx. Without these two,
+        # The web UI is only reached through Traefik. Without these two,
         # Stalwart attributes every request to the ingress pod: the first
         # Internet scanner probing the mail hostname gets that pod banned for
         # "port scanning" and the UI answers 502 from then on. useXForwarded

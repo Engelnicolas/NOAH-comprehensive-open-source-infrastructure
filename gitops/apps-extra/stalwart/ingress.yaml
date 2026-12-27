@@ -1,7 +1,7 @@
 ---
-# Web admin + JMAP at https://mail.${DOMAIN} through nginx-ingress. Also what
+# Web admin + JMAP at https://mail.${DOMAIN} through Traefik. Also what
 # makes external-dns publish the A record for mail.${DOMAIN} (pinned to the
-# node EIP via publish-status-address).
+# node EIP via ingressEndpoint).
 #
 # Uses its own TLS secret (mail-web-tls, created by ingress-shim) — distinct
 # from mail-tls (certificate.yaml), which cert-manager owns explicitly for the
@@ -14,7 +14,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "mail.${DOMAIN}"
       http:
@@ -44,7 +44,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: "mta-sts.${DOMAIN}"
       http:

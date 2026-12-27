@@ -47,7 +47,7 @@ resource "aws_vpc_security_group_ingress_rule" "compute_kubeapi" {
 
 resource "aws_vpc_security_group_ingress_rule" "compute_http" {
   security_group_id = aws_security_group.compute.id
-  description       = "ingress-nginx, HTTP (ACME http-01 and redirect)"
+  description       = "Traefik, HTTP (ACME http-01 and redirect)"
   cidr_ipv4         = "0.0.0.0/0"
   from_port         = 80
   to_port           = 80
@@ -56,7 +56,7 @@ resource "aws_vpc_security_group_ingress_rule" "compute_http" {
 
 resource "aws_vpc_security_group_ingress_rule" "compute_https" {
   security_group_id = aws_security_group.compute.id
-  description       = "ingress-nginx, HTTPS"
+  description       = "Traefik, HTTPS"
   cidr_ipv4         = "0.0.0.0/0"
   from_port         = 443
   to_port           = 443

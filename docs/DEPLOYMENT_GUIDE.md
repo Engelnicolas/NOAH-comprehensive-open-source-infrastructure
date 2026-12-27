@@ -364,7 +364,7 @@ Flux reconciles in four ordered stages, about 15 to 45 minutes in all:
 
 | Stage | Kustomization | Contents |
 |---|---|---|
-| 1 | `infrastructure` | Cilium (full configuration), ingress-nginx, cert-manager, external-dns, CoreDNS |
+| 1 | `infrastructure` | Cilium (full configuration), Traefik, cert-manager, external-dns, CoreDNS |
 | 2 | `cert-manager-issuers` | Let's Encrypt production and staging issuers |
 | 3 | `apps` | Authentik, Headlamp, Cilium GUI forward-auth, their OIDC clients |
 | 4 | `apps-extra` | Nextcloud, plus Stalwart when opted in |
