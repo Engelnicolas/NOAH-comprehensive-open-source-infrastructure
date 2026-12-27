@@ -50,8 +50,9 @@ table inet noah_host {
 {% endif %}
 {% if host_firewall_meet | bool %}
 
-    # 10. Video media, because Jitsi is enabled.
+    # 10. Video media and its TURN relay, because Jitsi is enabled.
     udp dport 10000 accept
+    tcp dport 5349 accept
 {% endif %}
 {% if groups['k3s_nodes'] | default([]) | length > 1 %}
 

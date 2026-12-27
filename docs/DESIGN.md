@@ -188,7 +188,8 @@ acceptance criteria (AJ) and the open questions (QJ). Built and first deployed o
 | **J4** | Media on `hostPort` UDP 10000, announced as `${NODE_PUBLIC_IP}` | Same model as nginx-ingress and Stalwart; first UDP `hostPort` of the project (QJ2) |
 | **J5** | No third party at run time: no STUN server, no Gravatar, calls between two people stay on the bridge; no pod may reach `world` | A third party that sees participants' addresses is in the path |
 | **J6** | Organisers sign in through Authentik (forward-auth); `jitsi-auth` signs a token for one room and one hour; guests join by link once an organiser has opened the room | Same accounts and session as Nextcloud and mail. No LDAP: Jitsi would ask for the password itself, which bypasses Authentik's session and second factor |
-| **J7** | TURN (coturn) for networks that block UDP: **not built** | An open relay is a path to the metadata service and to Garage; it needs the baseline in enforce |
+| **J7** | TURN relay (coturn) for networks that block UDP, TLS on TCP 5349 only, **inside the bridge's pod**: every destination is denied but the pod's own address | A participant chooses where a relay sends: anywhere else, it is a path to the metadata service, to Garage and to the pods. In the same pod the limit is one exact address and does not depend on the baseline being in enforce |
+| **J11** | No relay on 443, which ingress-nginx holds | Networks that let out 443 only still cannot join; it takes a second public address (QJ8) |
 | **J8** | No recording, no telephony, no transcription | Keeps Jitsi without vital state |
 | **J9** | One tag for the four images | Upstream tests them together only |
 | **J10** | No persistence, Prosody included | Its two technical accounts are re-created at each start |
@@ -196,13 +197,22 @@ acceptance criteria (AJ) and the open questions (QJ). Built and first deployed o
 Differences from the specification, found in the images (`stable-11653`): they run as uid
 1000 on a read-only root, but need a `/run` that uid owns (init container); `web` listens
 on 8000; the bridge channel is SCTP, so no flow to port 9090. The token carries no email
-address: participants would have no use for it.
+address: participants would have no use for it. The relay was specified as its own
+Deployment, on 3478 and 5349, under `turn.<domain>`: Jitsi only uses a relay to the
+bridge over TCP, so UDP 3478 would serve nobody, plain TCP 3478 adds little to TLS, and
+`meet.<domain>` with its certificate serves both. coturn needs `NET_BIND_SERVICE`, a file
+capability of its binary, to start at all.
 
 Checked with the real images on a workstation, the first two again on the deployed
 service: a guest cannot open a room; the main
 domain refuses a missing or forged token; a token of another room is refused; the
 organiser becomes room owner and the guest does not. On the deployed service, UDP 10000
 reaches the bridge from the Internet; no real call has been held yet.
+
+Relay, on a workstation with the bridge's UDP port unreachable: two browsers held a call,
+sound and picture, over the relay in TLS. Refused with 403: the metadata address, other
+pods, a Service address, loopback and the node's public address. Refused too: no
+credentials, wrong ones, expired ones.
 
 **Until the baseline is in enforce**, any pod could reach `jitsi-auth` with a forged
 identity header and sign in to a meeting: do not enable Jitsi for a client before phase 3.
@@ -350,7 +360,7 @@ deployment of the network baseline.
   on a newer series (an AMI built after the roll): the guard refuses, the newer
   `linux-image` is removed by hand, then reboot.
 - **Jitsi**: a real call, then QJ1-QJ7 and AJ1-AJ11;
-  coturn (J7); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
+  the relay from a real network that blocks UDP (AJ4); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
 - **Field trials** V1-V5, V7-V10.

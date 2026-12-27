@@ -66,6 +66,17 @@ spec:
               value: "0"
             - name: PUBLIC_URL
               value: "https://meet.${DOMAIN}"
+            # Relay for networks that block UDP (coturn, jvb.yaml). Prosody hands
+            # out credentials valid for one day, never the secret.
+            - name: TURNS_HOST
+              value: "meet.${DOMAIN}"
+            - name: TURNS_PORT
+              value: "5349"
+            - name: TURN_CREDENTIALS
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: TURN_SECRET
             - name: ENABLE_IPV6
               value: "0"
             - name: JWT_APP_SECRET

@@ -407,7 +407,7 @@ python3 noah.py secrets apply        # delivers the jitsi-app Secret, before the
 git add gitops/ && git commit -m 'feat: enable Jitsi' && git push
 ```
 
-UDP 10000 must reach the node: `TF_VAR_meet_enabled=true` with `garage infra apply`
+UDP 10000 and TCP 5349 must reach the node: `TF_VAR_meet_enabled=true` with `garage infra apply`
 (AWS, OVHcloud), and `cluster bootstrap` again where the nftables host firewall is
 installed. `--without-jitsi` removes it; nothing is lost, it stores nothing.
 
@@ -416,9 +416,12 @@ and mail, and no password to type if a session is already open. Every Authentik 
 organise; to restrict that, bind a policy to the `jitsi` application in Authentik.
 **Guests** open the same link without an account and wait until an organiser is there.
 
-Limits: a network that blocks UDP cannot join (no TURN relay yet), no recording, and a
-restart of the node ends the meetings in progress. Do not enable it for a client while the
-network baseline is in audit (`docs/DESIGN.md`, section J).
+**Networks that block UDP** go through the relay on TCP 5349 (TLS), chosen by the browser
+on its own. To force it for a test, add `#config.webrtcIceUdpDisable=true` to the link.
+
+Limits: a network that lets out port 443 only cannot join, no recording, and a restart of
+the node ends the meetings in progress. Do not enable it for a client while the network
+baseline is in audit (`docs/DESIGN.md`, section J).
 
 After `secrets rotate --service jitsi` and `secrets apply`, delete the pods of the `jitsi`
 namespace: they read the Secret at startup.
@@ -555,7 +558,7 @@ are logged, nothing is dropped yet.
 |---|---|
 | `gitops/network-policies/host.yaml` (`host-ingress`) | 22 and 6443 from `${OPERATOR_CIDR}`; API, kubelet, health and Hubble from the cluster; ICMP; DHCP replies; 80/443; the other nodes |
 | `gitops/network-policies/stalwart/host-policy.yaml` (`host-ingress-mail`) | the mail ports, listed only while Stalwart is enabled |
-| `gitops/network-policies/jitsi/host-policy.yaml` (`host-ingress-meet`) | UDP 10000, listed only while Jitsi is enabled |
+| `gitops/network-policies/jitsi/host-policy.yaml` (`host-ingress-meet`) | UDP 10000 and TCP 5349, listed only while Jitsi is enabled |
 | `gitops/network-policies/allow-host-to-pods.yaml` | the node to every pod (kubelet probes) |
 
 `OPERATOR_CIDR` is in the `cluster-vars` ConfigMap, seeded by `cluster bootstrap

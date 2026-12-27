@@ -166,6 +166,7 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Garage | v1.0.1 | `Ansible/roles/garage-install/defaults/main.yml` |
 | Stalwart / stalwart-cli | v0.16.27 / 1.0.10 | `gitops/apps-extra/stalwart/statefulset.yaml`, `provision-config-job.yaml` |
 | Jitsi (four images, one tag) | stable-11653 | `gitops/apps-extra/jitsi/{prosody,jicofo,jvb,web}.yaml` |
+| coturn | 4.19.2-r0 | `gitops/apps-extra/jitsi/jvb.yaml` |
 | Provisioning Job image | `python:3.12-slim` | `gitops/**/provision*-job.yaml` |
 | OpenTofu / AWS provider | ≥ 1.10 / ≥ 5.86.0 (lock: 6.73.0) | `Infra/aws/main.tf`, `Infra/aws/.terraform.lock.hcl` (committed) |
 | Python dependencies | floors | `Scripts/utils/requirements.txt` |

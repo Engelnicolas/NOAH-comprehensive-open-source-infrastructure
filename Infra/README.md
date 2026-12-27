@@ -133,7 +133,7 @@ Stalwart, deployed by default (on; set it false with `--without-stalwart`), and
 `mail_ptr_domain` sets the reverse DNS of the Elastic IP (empty by default) —
 see the Deployment Guide, *Mail prerequisites*.
 
-**Video.** `meet_enabled` (off) opens UDP 10000 for Jitsi Meet, with
+**Video.** `meet_enabled` (off) opens UDP 10000 and TCP 5349 for Jitsi Meet, with
 `setup gitops --with-jitsi`.
 
 **Resource descriptions must stay in the EC2 character set**

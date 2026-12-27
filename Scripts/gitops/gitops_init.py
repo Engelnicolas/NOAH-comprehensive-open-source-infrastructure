@@ -227,6 +227,7 @@ def _get_or_generate_secrets(
         "REPLACE_WITH_JITSI_JWT_APP_SECRET":         jitsi.get("jwt_app_secret", ""),
         "REPLACE_WITH_JITSI_JICOFO_AUTH_PASSWORD":   jitsi.get("jicofo_auth_password", ""),
         "REPLACE_WITH_JITSI_JVB_AUTH_PASSWORD":      jitsi.get("jvb_auth_password", ""),
+        "REPLACE_WITH_JITSI_TURN_SECRET":            jitsi.get("turn_secret", ""),
         "REPLACE_WITH_BOOTSTRAP_TOKEN":        auth.get("bootstrap_token", ""),
         "admin@example.com":                   f"admin@{domain}",
         # YAML-quoted values — embedded inside a `values.yaml: |` block (nested YAML)
@@ -534,6 +535,8 @@ stringData:
   JWT_APP_SECRET: REPLACE_WITH_JITSI_JWT_APP_SECRET
   JICOFO_AUTH_PASSWORD: REPLACE_WITH_JITSI_JICOFO_AUTH_PASSWORD
   JVB_AUTH_PASSWORD: REPLACE_WITH_JITSI_JVB_AUTH_PASSWORD
+  # Shared by Prosody, which derives participants' relay credentials, and coturn.
+  TURN_SECRET: REPLACE_WITH_JITSI_TURN_SECRET
 """,
 }
 

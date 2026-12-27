@@ -68,6 +68,7 @@ FAKE_SECRETS = {
     "REPLACE_WITH_JITSI_JWT_APP_SECRET":       "jitsi-jwt",
     "REPLACE_WITH_JITSI_JICOFO_AUTH_PASSWORD": "jitsi-jicofo",
     "REPLACE_WITH_JITSI_JVB_AUTH_PASSWORD":    "jitsi-jvb",
+    "REPLACE_WITH_JITSI_TURN_SECRET":          "jitsi-turn",
     # Garage S3 consumption keys (Garage.md §7). garage-gitmirror has no
     # placeholder on purpose: it has no consuming namespace and no manifest.
     "REPLACE_WITH_GARAGE_NEXTCLOUD_KEY_ID": "GK" + "0" * 24,

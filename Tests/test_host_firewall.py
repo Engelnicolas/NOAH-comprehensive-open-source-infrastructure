@@ -127,8 +127,8 @@ class TestT3MailPorts:
 
 class TestMeetPort:
     def test_only_with_jitsi(self):
-        assert not any("10000" in r for r in rules(render()))
-        assert "udp dport 10000 accept" in rules(render(meet=True))
+        assert not any("10000" in r or "5349" in r for r in rules(render()))
+        assert {"udp dport 10000 accept", "tcp dport 5349 accept"} <= set(rules(render(meet=True)))
 
 
 # --- T4 ---------------------------------------------------------------------

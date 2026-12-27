@@ -70,6 +70,9 @@ spec:
         - ports:
             - port: "10000"
               protocol: UDP
+            # TURN relay, same pod: its traffic to the bridge never leaves it.
+            - port: "5349"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

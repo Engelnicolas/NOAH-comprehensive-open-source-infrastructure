@@ -91,7 +91,7 @@ EXPECTED_KEYS = {
         'oidc_client_id', 'oidc_client_secret',
     },
     'stalwart': {'admin_password', 'oidc_client_id', 'oidc_client_secret', 'dkim_private_key'},
-    'jitsi': {'jwt_app_secret', 'jicofo_auth_password', 'jvb_auth_password'},
+    'jitsi': {'jwt_app_secret', 'jicofo_auth_password', 'jvb_auth_password', 'turn_secret'},
 }
 
 

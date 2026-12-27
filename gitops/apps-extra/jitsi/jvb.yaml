@@ -5,6 +5,10 @@
 # The bridge announces the node's public address, and asks no STUN server for it:
 # the default one belongs to jitsi.net (J5).
 #
+# TURN relay (coturn) for networks that block UDP: they reach it in TLS over TCP
+# 5349, and it hands their media to the bridge. It sits IN THIS POD so that the
+# only address it may relay to is the pod's own (DESIGN.md J7).
+#
 # The CPU limit is deliberate: without it a busy meeting starves Authentik and
 # Nextcloud on the same node.
 apiVersion: apps/v1
@@ -112,8 +116,86 @@ spec:
               subPath: run
             - name: tmp
               mountPath: /tmp
+        - name: turn
+          image: docker.io/coturn/coturn:4.19.2-r0
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: TURN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: TURN_SECRET
+          # The secret goes through a file: arguments show in the process list.
+          # Everything is denied as a destination, then this pod allowed.
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              cp /certs/tls.crt /tmp/loaded.crt
+              printf 'static-auth-secret=%s\n' "$TURN_SECRET" > /tmp/turnserver.conf
+              exec turnserver -c /tmp/turnserver.conf --log-file=stdout --pidfile=/tmp/turnserver.pid \
+                --use-auth-secret --realm="meet.${DOMAIN}" --fingerprint --stale-nonce=600 \
+                --no-udp --no-tcp --no-tcp-relay --no-stun --no-multicast-peers \
+                --tls-listening-port=5349 --cert=/certs/tls.crt --pkey=/certs/tls.key \
+                --listening-ip="$POD_IP" --relay-ip="$POD_IP" --min-port=50000 --max-port=50199 \
+                --denied-peer-ip=0.0.0.0-255.255.255.255 \
+                --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+                --allowed-peer-ip="$POD_IP"
+          ports:
+            - name: turns
+              containerPort: 5349
+              hostPort: 5349
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: 5349
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 5349
+            periodSeconds: 10
+          # Fails once cert-manager has renewed the certificate: restarting this
+          # container alone loads the new one, and leaves the bridge running.
+          livenessProbe:
+            exec:
+              command: ["cmp", "-s", "/certs/tls.crt", "/tmp/loaded.crt"]
+            periodSeconds: 60
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              # The binary carries this file capability: without it, the kernel
+              # refuses to execute it.
+              add: [NET_BIND_SERVICE]
+          volumeMounts:
+            - name: turn-tmp
+              mountPath: /tmp
+            - name: certs
+              mountPath: /certs
+              readOnly: true
       volumes:
         - name: work
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        - name: turn-tmp
+          emptyDir: {}
+        # Certificate of meet.${DOMAIN}, requested by ingress.yaml. The pod waits
+        # for it at the first installation.
+        - name: certs
+          secret:
+            secretName: meet-tls
+            defaultMode: 0440

@@ -5,6 +5,7 @@ import hmac
 import http.client
 import importlib.util
 import json
+import re
 import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -120,6 +121,22 @@ class TestManifests:
 
     def test_jicofo_serves_the_health_page_its_probes_ask_for(self):
         assert env(deployments()["jicofo"])["JICOFO_ENABLE_HEALTH_CHECKS"] == "1"
+
+    def test_the_relay_reaches_the_bridge_and_nothing_else(self):
+        """A participant chooses the destination: anything wider than this pod is
+        a way in to the cluster, whatever the network policies do (J7)."""
+        relay = next(c for c in deployments()["jvb"]["containers"] if c["name"] == "turn")
+        (script,) = relay["args"]
+        assert re.findall(r"--allowed-peer-ip=(\S+)", script) == ['"$POD_IP"']
+        assert "--denied-peer-ip=0.0.0.0-255.255.255.255" in script
+        for option in ("--no-tcp-relay", "--no-udp ", "--no-tcp ", "--use-auth-secret"):
+            assert option in script
+        assert "--allow-loopback-peers" not in script
+        assert [(p["hostPort"], p["protocol"]) for p in relay["ports"]] == [(5349, "TCP")]
+
+    def test_participants_are_told_about_the_relay(self):
+        prosody = env(deployments()["prosody"])
+        assert (prosody["TURNS_HOST"], prosody["TURNS_PORT"]) == ("meet.${DOMAIN}", "5349")
 
     def test_nothing_is_persisted(self):
         kinds = {d["kind"] for f in JITSI.glob("*.yaml") for d in docs(f.name)}

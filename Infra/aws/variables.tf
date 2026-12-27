@@ -172,7 +172,7 @@ variable "mail_enabled" {
 }
 
 variable "meet_enabled" {
-  description = "Open UDP 10000 on the compute node for the Jitsi Meet media. Set true with setup gitops --with-jitsi."
+  description = "Open UDP 10000 (media) and TCP 5349 (TURN relay) on the compute node for Jitsi Meet. Set true with setup gitops --with-jitsi."
   type        = bool
   default     = false
 }

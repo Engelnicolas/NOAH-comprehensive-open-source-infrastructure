@@ -233,6 +233,7 @@ class NoahSecurityManager:
                 'jwt_app_secret': lambda: self.generate_secure_password(48, include_special=False),
                 'jicofo_auth_password': lambda: self.generate_secure_password(32, include_special=False),
                 'jvb_auth_password': lambda: self.generate_secure_password(32, include_special=False),
+                'turn_secret': lambda: self.generate_secure_password(48, include_special=False),
             }
         elif service_name in GARAGE_S3_SERVICES:
             # Generated HERE and imported into Garage afterwards (G2). What

@@ -39,6 +39,7 @@ locals {
     ],
     var.meet_enabled ? [
       { protocol = "UDP", port = 10000, cidr = "0.0.0.0/0", description = "Jitsi Meet media" },
+      { protocol = "TCP", port = 5349, cidr = "0.0.0.0/0", description = "Jitsi Meet TURN relay" },
     ] : []
   )
 }

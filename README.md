@@ -81,6 +81,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Nextcloud** | File sync and share, OIDC | chart ≥ 9.4.4 |
 | **Stalwart** | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
 | **Jitsi Meet** | Video meetings, opt-in | stable-11653 |
+| **coturn** | Relay of Jitsi for networks that block UDP | 4.19.2 |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
