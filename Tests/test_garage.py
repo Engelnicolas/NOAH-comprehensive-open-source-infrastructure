@@ -1057,12 +1057,120 @@ class TestInfraAws:
             assert "remote-exec" not in body, name
             assert "ansible-playbook" not in body, name
 
-    def test_the_european_targets_are_deliberately_absent(self):
-        """§16.8 — Infra/aws/ first and ALONE. Writing the European target in
-        parallel would generalise a contract that has carried nothing yet."""
+    def test_scaleway_is_not_announced_as_written(self):
         assert not (REPO_ROOT / "Infra/scaleway").exists()
-        assert not (REPO_ROOT / "Infra/ovh").exists()
-        assert "16.8" in (REPO_ROOT / "Infra/README.md").read_text()
+        assert "not written" in (REPO_ROOT / "Infra/README.md").read_text()
+
+
+class TestInfraOvh:
+    """Infra/ovh/: one filtered compute node, no Garage tier (DESIGN.md H3)."""
+
+    FILES = ("main.tf", "variables.tf", "outputs.tf", "security.tf", "compute.tf")
+
+    def _code(self, name):
+        return "\n".join(
+            line.split("#", 1)[0]
+            for line in (REPO_ROOT / "Infra/ovh" / name).read_text().splitlines())
+
+    def test_state_is_encrypted_and_the_passphrase_has_no_default(self):
+        assert self._code("main.tf").count("enforced = true") == 2
+        block = self._code("variables.tf").split('variable "state_passphrase"')[1]
+        assert "default" not in block.split("\nvariable ")[0]
+
+    def test_the_provider_is_locked(self):
+        lock = (REPO_ROOT / "Infra/ovh/.terraform.lock.hcl").read_text()
+        assert "/ovh/ovh" in lock
+
+    def test_the_instance_never_falls_back_to_the_default_group(self):
+        """Omitted, the platform applies `default`, open to the Internet."""
+        assert ("security_group_ids = [ovh_cloud_security_group.compute.id]"
+                in self._code("compute.tf"))
+
+    def test_a_republished_image_cannot_wipe_the_disk(self):
+        assert "ignore_changes = [image_id]" in self._code("compute.tf")
+
+    def test_stopped_means_shelved(self):
+        """E6: SHUTOFF bills in full."""
+        code = self._code("compute.tf")
+        assert '"ACTIVE" : "SHELVED"' in code
+        assert "SHUTOFF" not in code
+
+    def test_ssh_and_api_are_for_the_operator_only(self):
+        lines = self._code("security.tf").splitlines()
+        for port in ("22", "6443"):
+            rules = [line for line in lines if f"port = {port}," in line]
+            assert len(rules) == 1
+            assert "cidr = var.operator_cidr" in rules[0]
+
+    def test_public_ports_match_the_aws_target(self):
+        import re as _re
+        code = self._code("security.tf")
+        block = code.split("public_ports = merge(")[1].split("ingress = concat")[0]
+        assert {int(p) for p in _re.findall(r"= (\d+)", block)} == {
+            80, 443, 25, 465, 587, 143, 993}
+
+    def test_no_secret_no_connection_no_user_data(self):
+        for name in self.FILES:
+            code = self._code(name)
+            for word in ("random_password", "tls_private_key", "remote-exec",
+                         "local-exec", "user_data", "client_secret", "application_key"):
+                assert word not in code, f"{name}: {word}"
+
+    def test_garage_deploy_refuses_its_inventory(self, tmp_path):
+        from Scripts.garage.garage_deploy import GarageDeployError, load_infra_inventory
+        path = tmp_path / "infra-inventory.json"
+        path.write_text(json.dumps({
+            "provider": "ovh", "bastion": None, "garage_cidr": None, "garage_nodes": [],
+            "compute_node": {"name": "noah-compute", "public_ip": "203.0.113.9",
+                             "private_ip": None}}))
+        with pytest.raises(GarageDeployError, match="no Garage node"):
+            load_infra_inventory(path)
+
+
+class TestInfraOvhCli:
+    def _invoke(self, *args):
+        from unittest.mock import patch
+        from click.testing import CliRunner
+        import noah
+        with patch.object(noah, "_tofu", return_value=0) as tofu:
+            result = CliRunner().invoke(noah.cli, ["garage", *args])
+        return result, tofu
+
+    def test_node_count_is_sent_to_aws_only(self):
+        cidr = ("--operator-cidr", "203.0.113.7/32")
+        _, tofu = self._invoke("infra", "plan", *cidr)
+        assert "node_count=2" in tofu.call_args.args[2]
+        _, tofu = self._invoke("infra", "plan", "--target", "ovh", *cidr)
+        assert tofu.call_args.args[2] == ["-var", "operator_cidr=203.0.113.7/32"]
+        result, tofu = self._invoke("infra", "plan", "--target", "ovh", "--node-count", "2", *cidr)
+        assert result.exit_code != 0
+        tofu.assert_not_called()
+
+    def test_destroy_mentions_spot_requests_on_aws_only(self):
+        args = ("infra", "destroy", "--operator-cidr", "203.0.113.7/32", "--auto-approve")
+        assert "Spot" in self._invoke(*args)[0].output
+        assert "Spot" not in self._invoke(*args, "--target", "ovh")[0].output
+
+    def test_set_cloud_refuses_an_unknown_field(self):
+        """E10: filed under a name nothing reads, it would look configured."""
+        from unittest.mock import patch
+        with patch("Scripts.garage.admin_store.set_cloud_credentials") as save:
+            result, _ = self._invoke("admin", "set-cloud", "--provider", "ovh",
+                                     "--field", "client-secret=x")
+        assert result.exit_code != 0
+        assert "client-secret" in result.output
+        save.assert_not_called()
+
+    def test_ovh_environment(self):
+        from unittest.mock import MagicMock
+        from Scripts.garage.admin_store import CLOUD_SERVICE, tofu_environment
+        store = MagicMock()
+        store.get_service_secrets.return_value = {"tofu_state_passphrase": "p"}
+        store.data = {"services": {CLOUD_SERVICE: {"ovh": {
+            "client_id": "i", "client_secret": "s", "project_service": "f" * 32}}}}
+        assert tofu_environment(store, "ovh") == {
+            "TF_VAR_state_passphrase": "p", "OVH_CLIENT_ID": "i",
+            "OVH_CLIENT_SECRET": "s", "TF_VAR_project_id": "f" * 32}
 
 
 # ---------------------------------------------------------------------------

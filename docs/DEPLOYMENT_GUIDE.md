@@ -31,8 +31,8 @@ provider. AWS, an OVHcloud instance and a physical machine are three ways to get
 
 | | AWS | OVHcloud Public Cloud instance | Physical machine (or OVH dedicated server) |
 |---|---|---|---|
-| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | one instance, created by hand | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
-| Filtering | the security group | `host-firewall` role (nftables), on by default | `host-firewall` role, on by default |
+| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | created by OpenTofu (`Infra/ovh/`): one instance, no Garage tier | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
+| Filtering | the security group | the security group **and** the `host-firewall` role (nftables), on by default | `host-firewall` role, on by default |
 | Steps | 1 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 |
 | Status | validated end to end on 15 November and 5 December 2026 (eu-west-3) | **code ready, not yet validated on a real instance** | **code ready, not yet validated on a real machine** |
 
@@ -245,11 +245,22 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
 
 ### OVHcloud Public Cloud instance
 
-1. **Create the instance** in the control panel: a French region, Ubuntu 26.04, at least
-   4 vCPU and 16 GB (8 and 32 recommended), your SSH public key, hourly billing.
-2. If the project applies a security group to the instance *(unverified)*, restrict it to
-   the same openings as the host firewall. The host firewall is installed regardless.
-3. **Note the public address**: it is both `--node` and `--node-ip`.
+1. **Create the instance** with OpenTofu, in an existing Public Cloud project (billed by
+   OVHcloud; credentials and details in
+   [`Infra/README.md`](../Infra/README.md#using-infraovh)):
+
+   ```bash
+   export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
+   python3 noah.py garage infra init  --target ovh
+   python3 noah.py garage infra apply --target ovh --operator-cidr <your-ip>/32
+   ```
+
+   Leaving mail out? `export TF_VAR_mail_enabled=false` first.
+2. **By hand instead?** Attach a security group with the same openings as the host
+   firewall: the project's `default` group accepts all inbound traffic.
+3. **Note the public address** (output `compute_public_ip`): it is both `--node` and
+   `--node-ip`. Pass it to `setup gitops --node-ip` too: only the AWS inventory is read
+   automatically.
 4. **Do not attach a private network (vRack)** whose prefix overlaps C10. Without a
    Garage tier the instance needs no private network.
 5. `python3 noah.py cluster preflight --node <ip> --node-ip <ip>`

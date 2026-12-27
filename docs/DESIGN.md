@@ -108,7 +108,7 @@ validated yet**.
 |---|---|---|
 | **H1** | A host contract (C1-C12), not a provider list | The existing-host path existed; what was missing was what it assumed |
 | **H2** | One machine, the core of NOAH; Garage never colocated | Colocation voids condition 3. Without a Garage tier there is **no backup** |
-| **H3** | An OVHcloud instance is created by hand for now; a dedicated server is a physical machine | One instance does not justify an `Infra/ovh/` tree |
+| **H3** | *Revised 27 December 2026.* `Infra/ovh/` creates the OVHcloud security group, SSH key and instance together, in an existing Public Cloud project, without a Garage tier; a dedicated server is a physical machine. This also reverses E7 (Scaleway first) | The `default` security group of a new project accepts all inbound traffic: an instance created by hand is open unless the operator thinks of it. The §16.8 condition (a complete AWS deployment first) is met. `ovh_cloud_instance` remains untried here (V18) |
 | **H4** | A host firewall is mandatory outside AWS: role `host-firewall`, nftables, automatic rollback | Without a security group, API server, kubelet and etcd face the Internet |
 | **H5** | The public address must be fixed (topologies A, B, C); dynamic addresses unsupported | `NODE_PUBLIC_IP` is frozen at bootstrap and published in DNS |
 | **H6** | Hairpin workarounds stay unconditional (CoreDNS rewrite, `/etc/hosts`, local probes) | Needed behind NAT, harmless elsewhere; one path to test |
@@ -275,8 +275,12 @@ deployment of the network baseline.
   `systemd-run` rollback timer survives the SSH session. Check both on the next cluster
   (`--host-firewall` on AWS) before any target outside AWS.
 - **OVHcloud facts** to check on a first instance: address on the interface (Q1), project
-  security group (Q2), outbound port 25 and reverse DNS (Q4), metadata service content
-  (Q5), local disk size (Q6), default `ubuntu` user with passwordless sudo (Q7).
+  security group (Q2: `default` is open inbound and leaves out TCP 25, 465 and 587 outbound,
+  read through the API on 27 December 2026; the default egress rules of a **new** group are
+  still to be read, output `default_egress_rules`), outbound port 25 and reverse DNS (Q4), metadata service content
+  (Q5), local disk size (Q6), default `ubuntu` user with passwordless sudo (Q7),
+  the full `apply` / `power` / `destroy` cycle of `Infra/ovh/` (V18) and whether the public
+  address survives shelving.
 - **Ubuntu 26.04 (H9), never deployed.** The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
   removed v1; Cilium below 1.21 on kernel 7.0; the apt package list of `common`

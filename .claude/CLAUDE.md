@@ -18,7 +18,7 @@ These rules apply to every task, without exception.
 
 A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
 
-- **Machines**: OpenTofu in `Infra/aws/` (or a hand-written inventory for bare metal).
+- **Machines**: OpenTofu in `Infra/aws/` or `Infra/ovh/` (or a hand-written inventory for bare metal).
 - **Machine contents**: Ansible (`Ansible/`): K3s, a first Cilium pass, Flux bootstrap,
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
@@ -46,6 +46,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |
 | `Infra/aws/` | OpenTofu: `main.tf` (network, keys, inventory file), `spot.tf`, `security.tf`, `variables.tf`, `outputs.tf`; `launch-templates/` is reference only |
+| `Infra/ovh/` | OpenTofu: security group, SSH key and one instance, no Garage tier; never applied yet. Keep `ignore_changes = [image_id]` (a new image ID wipes the disk) and the explicit `security_group_ids` (the project's `default` group is open) |
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
@@ -61,7 +62,7 @@ citing `Specs/Garage.md §…` resolves there. A new decision, or a deviation fo
 deployment, is recorded in `docs/DESIGN.md` in the same commit.
 
 Specifications of work **not yet done** stay outside the repository, in `../Specs/`:
-`Scaleway-OVH.md` (European OpenTofu target), `noah-bootstrap-network-tailscale.md`, and
+`Scaleway-OVH.md` (European OpenTofu targets; the OVHcloud compute node is written), `noah-bootstrap-network-tailscale.md`, and
 `carte-etat-noah.md` (platform target architecture, source of the `D` decisions).
 
 ## Commands
@@ -87,7 +88,7 @@ Local, before every commit:
 NOAH_SKIP_ANSIBLE=true .venv/bin/python -m pytest Tests/ -q
 .venv/bin/ruff check Scripts/ noah.py        # 201 pre-existing findings on main: do not add any
 .venv/bin/bandit -r Scripts/ noah.py -ll
-tofu -chdir=Infra/aws fmt -check             # and `tofu validate` after `tofu init`
+tofu -chdir=Infra/aws fmt -check             # same for Infra/ovh; and `tofu validate` after `tofu init`
 ansible-lint Ansible/ || true
 ```
 

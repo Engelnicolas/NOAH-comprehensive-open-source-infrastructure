@@ -554,15 +554,23 @@ def garage_admin_show(ctx, field):
 @click.option('--access-key-id', default=None)
 @click.option('--secret-access-key', default=None)
 @click.option('--region', default=None)
+@click.option('--field', 'fields', multiple=True, metavar='NAME=VALUE',
+              help='Provider field, repeatable. ovh: client_id, client_secret, '
+                   'project_service.')
 @click.pass_context
-def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, region):
+def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, region, fields):
     """File the cloud provider API credentials in secret domain 3 (G13).
 
     A token able to snapshot the Garage volumes reads all of Garage without
     ever touching a machine. It therefore has exactly the status of the
     administration SSH key — never ~/.aws/credentials, never a .tfvars.
     """
-    from Scripts.garage.admin_store import get_admin_store, set_cloud_credentials
+    from Scripts.garage.admin_store import (
+        CLOUD_FIELDS,
+        get_admin_store,
+        set_cloud_credentials,
+    )
+
     values = {}
     if access_key_id:
         values['access_key_id'] = access_key_id
@@ -570,8 +578,21 @@ def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, regi
         values['secret_access_key'] = secret_access_key
     if region:
         values['region'] = region
-    if not values:
-        raise click.UsageError("Nothing to set. Pass at least --access-key-id and --secret-access-key.")
+    for field in fields:
+        name, _, value = field.partition('=')
+        values[name] = value
+    # E10: a misspelt name would be stored under a key nothing ever reads.
+    if provider not in CLOUD_FIELDS:
+        raise click.UsageError(f"Unknown provider {provider!r}: {', '.join(CLOUD_FIELDS)}.")
+    unknown = sorted(set(values) - set(CLOUD_FIELDS[provider]))
+    if unknown:
+        raise click.UsageError(
+            f"Unknown field for {provider}: {', '.join(unknown)}. "
+            f"Expected: {', '.join(CLOUD_FIELDS[provider])}.")
+    if not any(values.values()):
+        raise click.UsageError(
+            "Nothing to set. Pass --access-key-id and --secret-access-key (aws), "
+            "or --field NAME=VALUE.")
     set_cloud_credentials(get_admin_store(Path.cwd()), provider, **values)
     click.echo(f"✅ {provider} credentials filed in Secrets/garage-admin.enc.yaml")
 
@@ -702,10 +723,8 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
     infra_dir = root / 'Infra' / target
     if not infra_dir.exists():
         raise click.UsageError(
-            f"{infra_dir} does not exist. Targets written so far: aws, baremetal "
-            "(the latter has no code — write infra-inventory.json by hand). "
-            "scaleway/ and ovh/ come after a complete AWS deployment has "
-            "exercised the §16.3 contract (§16.8)."
+            f"{infra_dir} does not exist. Targets written so far: aws, ovh, "
+            "baremetal (the latter has no code — write infra-inventory.json by hand)."
         )
     env = {**os.environ, **tofu_environment(get_admin_store(root), provider=target)}
     if not env.get('TF_VAR_state_passphrase'):
@@ -716,6 +735,17 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
         )
     cmd = ['tofu', *subcommand, *(extra_args or [])]
     return subprocess.run(cmd, cwd=infra_dir, env=env).returncode
+
+
+def _infra_vars(target: str, operator_cidr: str, node_count: int | None = None) -> list:
+    """`-var` arguments of a target. Infra/ovh/ has no Garage tier, hence no
+    node_count: OpenTofu refuses a variable the configuration does not declare."""
+    args = ['-var', f'operator_cidr={operator_cidr}']
+    if target == 'ovh':
+        if node_count is not None:
+            raise click.UsageError("--node-count: Infra/ovh/ creates no Garage node yet.")
+        return args
+    return [*args, '-var', f'node_count={2 if node_count is None else node_count}']
 
 
 @garage_infra.command('init')
@@ -730,24 +760,22 @@ def garage_infra_init(ctx, target):
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True,
               help='Prefix the operator reaches SSH from. 0.0.0.0/0 is refused (§16.7).')
-@click.option('--node-count', type=int, default=2, show_default=True, help='2 (development) or 3 (production)')
+@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development, default) or 3 (production)')
 @click.pass_context
 def garage_infra_plan(ctx, target, operator_cidr, node_count):
     """tofu plan"""
-    sys.exit(_tofu(['plan'], target, [
-        '-var', f'operator_cidr={operator_cidr}', '-var', f'node_count={node_count}',
-    ]))
+    sys.exit(_tofu(['plan'], target, _infra_vars(target, operator_cidr, node_count)))
 
 
 @garage_infra.command('apply')
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True)
-@click.option('--node-count', type=int, default=2, show_default=True)
+@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (default) or 3')
 @click.option('--auto-approve', is_flag=True, default=False)
 @click.pass_context
 def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve):
     """tofu apply"""
-    args = ['-var', f'operator_cidr={operator_cidr}', '-var', f'node_count={node_count}']
+    args = _infra_vars(target, operator_cidr, node_count)
     if auto_approve:
         args.append('-auto-approve')
     sys.exit(_tofu(['apply'], target, args))
@@ -757,7 +785,7 @@ def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve):
 @click.argument('state', type=click.Choice(['running', 'stopped']))
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True)
-@click.option('--node-count', type=int, default=2, show_default=True)
+@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (default) or 3')
 @click.pass_context
 def garage_infra_power(ctx, state, target, operator_cidr, node_count):
     """Stop or start the machines without destroying anything (G12).
@@ -768,8 +796,7 @@ def garage_infra_power(ctx, state, target, operator_cidr, node_count):
     reconstructible.
     """
     sys.exit(_tofu(['apply'], target, [
-        '-var', f'operator_cidr={operator_cidr}',
-        '-var', f'node_count={node_count}',
+        *_infra_vars(target, operator_cidr, node_count),
         '-var', f'power_state={state}',
         '-auto-approve',
     ]))
@@ -783,13 +810,15 @@ def garage_infra_power(ctx, state, target, operator_cidr, node_count):
                    "(needed without a terminal: they cannot both read stdin).")
 @click.pass_context
 def garage_infra_destroy(ctx, target, operator_cidr, auto_approve):
-    """tofu destroy — then CHECK that no Spot request survived."""
+    """tofu destroy — on AWS, then CHECK that no Spot request survived."""
     args = ['-var', f'operator_cidr={operator_cidr}']
     if auto_approve:
         args.append('-auto-approve')
     else:
         click.confirm(f"Destroy every machine of Infra/{target}?", abort=True)
     rc = _tofu(['destroy'], target, args)
+    if target != 'aws':  # Spot requests exist on AWS only
+        sys.exit(rc)
     click.echo("")
     click.echo("⚠️  Now check that no persistent Spot request survived:")
     click.echo("     aws ec2 describe-spot-instance-requests \\")

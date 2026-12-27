@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# NOAH - Infra/ovh - the compute node.
+
+data "ovh_cloud_instance_flavors" "region" {
+  service_name = var.project_id
+  region       = var.region
+}
+
+data "ovh_cloud_instance_images" "region" {
+  service_name = var.project_id
+  region       = var.region
+}
+
+locals {
+  flavor_id = one([
+    for f in data.ovh_cloud_instance_flavors.region.flavors : f.id
+    if f.name == var.compute_flavor
+  ])
+  image_id = one([
+    for i in data.ovh_cloud_instance_images.region.images : i.id
+    if i.name == var.compute_image
+  ])
+}
+
+# Destroying it deletes EVERY key of this name in the project, whoever created
+# it: keep name_prefix specific to NOAH.
+resource "ovh_cloud_ssh_key" "compute" {
+  service_name = var.project_id
+  name         = local.compute_name
+  public_key   = trimspace(var.compute_ssh_public_key)
+}
+
+resource "ovh_cloud_instance" "compute" {
+  service_name = var.project_id
+  region       = var.region
+  name         = local.compute_name
+  flavor_id    = local.flavor_id
+  image_id     = local.image_id
+  ssh_key_name = ovh_cloud_ssh_key.compute.name
+
+  # NEVER omit this: the platform would apply the project's `default` group,
+  # which is open to the Internet (security.tf).
+  security_group_ids = [ovh_cloud_security_group.compute.id]
+
+  networks = [{ auto_assign_public_ip = true }]
+
+  # E6 - SHELVED, not SHUTOFF, which bills in full.
+  power_state = var.power_state == "running" ? "ACTIVE" : "SHELVED"
+
+  # No user_data: changing it reinstalls the machine, and no API credential
+  # may ever be written there (E2).
+
+  lifecycle {
+    # A new image_id REBUILDS the instance and WIPES its disk. OVHcloud
+    # republishes an image under the same name with a new ID: without this
+    # line, an ordinary apply would then erase the cluster.
+    ignore_changes = [image_id]
+
+    precondition {
+      condition     = local.flavor_id != null && local.image_id != null
+      error_message = "Flavor ${var.compute_flavor} or image ${var.compute_image} does not exist in region ${var.region}."
+    }
+  }
+}

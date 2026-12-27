@@ -343,6 +343,13 @@ def materialize_ssh_key(store: GarageAdminStore, directory: Path) -> Path:
     return key_path
 
 
+# Fields read by tofu_environment(), per provider (E9, E10).
+CLOUD_FIELDS = {
+    "aws": ("access_key_id", "secret_access_key", "session_token", "region"),
+    "ovh": ("client_id", "client_secret", "project_service"),
+}
+
+
 def set_cloud_credentials(store: GarageAdminStore, provider: str, **values: str) -> None:
     """File cloud provider API credentials in domain 3 (G13).
 
@@ -385,4 +392,12 @@ def tofu_environment(store: GarageAdminStore, provider: str = "aws") -> dict[str
             env["AWS_SESSION_TOKEN"] = creds["session_token"]
         if creds.get("region"):
             env["AWS_REGION"] = creds["region"]
+    elif provider == "ovh":
+        # OAuth2 service account (E9). Nothing filed: the provider falls back
+        # to OVH_* variables, then to ~/.ovh.conf.
+        for field, variable in (("client_id", "OVH_CLIENT_ID"),
+                                ("client_secret", "OVH_CLIENT_SECRET"),
+                                ("project_service", "TF_VAR_project_id")):
+            if creds.get(field):
+                env[variable] = creds[field]
     return env

@@ -10,16 +10,13 @@ Infra/
                          templates, identifiers replaced by REMPLACER-*;
                          nothing reads them
   baremetal/   ← production A.2: inventory written by hand, no IaC (written)
-  scaleway/    ← second target, Europe                             (not written — see below)
-  ovh/         ← second target, subject to V8                      (not written — see below)
+  ovh/         ← OVHcloud Public Cloud, GRA11: compute node only   (written, never applied)
+  scaleway/    ← Europe                                            (not written)
 ```
 
-`Infra/scaleway/` and `Infra/ovh/` are deliberately absent. §16.8 is explicit:
-*`Infra/aws/` first and alone* — the European target is written once the §16.3
-contract has actually carried a complete AWS deployment. Writing it in parallel
-would generalise a contract that has carried nothing yet. The gap is estimated
-at ~0.5 day once `Infra/aws/` is delivered, precisely because the contract
-absorbs the difference.
+`Infra/aws/` came first and alone (§16.8), until it had carried a complete
+deployment. `Infra/ovh/` follows, limited to the compute node: see
+[Using `Infra/ovh/`](#using-infraovh).
 
 ---
 
@@ -233,6 +230,41 @@ performance setting — exactly the kind of change made without relating it to a
 storage specification.
 
 On physical machines step 2 is moot and is skipped.
+
+---
+
+## Using `Infra/ovh/`
+
+Creates three things in an **existing** Public Cloud project: a security group,
+the SSH key and the instance (`b3-32`, Ubuntu 26.04, GRA11). No Garage tier,
+hence **no backup**: do not present it as production.
+
+By hand beforehand: the OVHcloud account, a payment method, the Public Cloud
+project and API credentials. File an OAuth2 service account in secret domain 3:
+
+```bash
+python3 noah.py garage admin set-cloud --provider ovh \
+        --field client_id=… --field client_secret=… --field project_service=<project id>
+```
+
+Without it, the provider reads `~/.ovh.conf`, and the project is given by
+`export TF_VAR_project_id=<project id>`. Then:
+
+```bash
+export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
+python3 noah.py garage infra init  --target ovh
+python3 noah.py garage infra plan  --target ovh --operator-cidr 203.0.113.4/32
+python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
+```
+
+- **The `default` group of the project is neither used nor changed.** It accepts
+  all inbound traffic; any other instance of the project still gets it.
+- **Do not remove `ignore_changes = [image_id]`**: a new image ID rebuilds the
+  instance and wipes its disk.
+- **`power stopped` shelves the instance** (E6): one that is only shut off bills
+  in full. The disk moves to a snapshot, which is billed. Not tried yet.
+- **`destroy` deletes every SSH key named `noah-compute`** in the project.
+- Check the output `default_egress_rules` before counting on outbound mail.
 
 ---
 

@@ -39,7 +39,7 @@ go near it.
 | 🪪 **Single sign-on everywhere** | Authentik fronts Headlamp, Hubble, Nextcloud and Stalwart: one login, OIDC or forward-auth. |
 | 🌐 **DNS and TLS on autopilot** | external-dns writes the Cloudflare records, cert-manager gets Let's Encrypt certificates. |
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. A compromised cluster cannot erase its backups. |
-| ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state); bare metal uses the same hand-written inventory file. |
+| ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance with its security group (not yet applied); bare metal uses the same hand-written inventory file. |
 | 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. OVHcloud and physical machines: code ready, not yet validated on real hardware. |
 | ✉️ **Mail included** | Stalwart (SMTP, IMAP, JMAP) is deployed by default, signs users in through Authentik and relays the platform's notifications. |
 
