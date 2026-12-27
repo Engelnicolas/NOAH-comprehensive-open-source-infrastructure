@@ -28,6 +28,8 @@ import socket
 import ssl
 import sys
 from pathlib import Path
+import pytest
+
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -140,8 +142,10 @@ class TestProbeHost:
 # ---------------------------------------------------------------------------
 
 class TestCheckUrls:
-    def test_builds_url_per_subdomain(self):
-        with patch.object(vu, "_node_internal_ips", return_value=["10.0.0.5"]), \
+    @pytest.mark.parametrize("jitsi", [False, True])
+    def test_builds_url_per_subdomain(self, jitsi):
+        with patch("Scripts.gitops.gitops_init.app_enabled", return_value=jitsi), \
+             patch.object(vu, "_node_internal_ips", return_value=["10.0.0.5"]), \
              patch.object(vu, "_probe_host",
                           return_value=(True, "HTTP 200 (via 10.0.0.5)")) as probe:
             rows = vu._check_urls("example.org")
@@ -150,9 +154,9 @@ class TestCheckUrls:
             "https://auth.example.org",
             "https://headlamp.example.org",
             "https://cilium.example.org",
-        ]
+        ] + ["https://meet.example.org"] * jitsi
         assert all(ok for _, ok, _ in rows)
-        assert probe.call_count == 3
+        assert probe.call_count == 3 + jitsi
         # Probes the bare hostname against node-local targets (InternalIP + loopback).
         first = probe.call_args_list[0]
         assert first.args[0] == "auth.example.org"

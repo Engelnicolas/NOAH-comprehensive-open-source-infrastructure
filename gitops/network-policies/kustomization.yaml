@@ -34,3 +34,4 @@ resources:
   - allow-host-to-pods.yaml
   - host.yaml
   - stalwart
+  - jitsi
