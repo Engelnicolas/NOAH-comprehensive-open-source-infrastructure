@@ -140,7 +140,7 @@ v0.16 keeps its settings in its datastore. The `stalwart-config` Job renders
   `Application`).
 - A `Custom` role set **replaces** the default user role: list `b` (User) next to `e`
   (System Administrator), or the account cannot receive mail.
-- New listeners and `Application.oauthClientId` take effect only after a pod restart.
+- New listeners and `Application.oauthClientId` take effect only after a pod restart, which the Job does once per plan revision (`restart.yaml`).
 - The mailbox address is the Authentik **email** claim. Authentik group names become
   Stalwart group principals (`admin` → `admin@<domain>`): a user email equal to a group
   name cannot sign in. That is why the Authentik bootstrap email is `akadmin@<domain>`.

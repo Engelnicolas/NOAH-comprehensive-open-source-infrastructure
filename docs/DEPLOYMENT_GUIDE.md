@@ -462,9 +462,9 @@ Delivering real mail needs three things no manifest can do:
 2. **Outbound TCP 25.** EC2 blocks it by default. Ask AWS to lift it with the
    "Request to Remove Email Sending Limitations" form; it is an account-level request.
    Until then Stalwart receives mail and queues what it sends outside.
-3. **One Stalwart restart after its first configuration run.** `cluster bootstrap` does
-   it. With `--no-wait`, or after a change of the apply plan, run
-   `kubectl -n stalwart delete pod stalwart-0`. Stalwart starts neither
+3. **One Stalwart restart after its first configuration run.** Automatic: the
+   `stalwart-config` Job does it for every new plan revision. To force one, run
+   `kubectl -n stalwart delete pod stalwart-0`. Without it, Stalwart starts neither
    the in-cluster relay listener (`:2525`) nor the web sign-in through Authentik until
    it restarts.
 

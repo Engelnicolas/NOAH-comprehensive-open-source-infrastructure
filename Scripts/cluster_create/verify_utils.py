@@ -368,41 +368,6 @@ def _print_summary(ks_rows: list[Row], hr_rows: list[Row], success: bool,
                 "controller or Let's Encrypt TLS issuance can take a few minutes.)", fg="bright_black"))
 
 
-def _stalwart_time(resource: str, path: str) -> str:
-    result = subprocess.run(
-        ["kubectl", "-n", "stalwart", "get", resource, "--ignore-not-found",
-         "-o", f"jsonpath={{{path}}}"],
-        capture_output=True, text=True, timeout=30, check=False)
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
-def restart_stalwart_if_stale() -> bool:
-    """Restart Stalwart when it started before its configuration was applied.
-
-    It reads new listeners and the OIDC client only at startup. The pod is
-    deleted rather than `rollout restart`ed: Flux reverts the annotation that
-    command adds, which restarts the server a second time (DESIGN.md
-    deviation 12). Nothing to do, or no Stalwart: True.
-    """
-    configured = _stalwart_time("job/stalwart-config", ".status.completionTime")
-    started = _stalwart_time("pod/stalwart-0", ".status.startTime")
-    # RFC 3339 in UTC on both sides: the strings sort like the dates.
-    if not configured or not started or started > configured:
-        return True
-    click.echo("\n  Restarting Stalwart to load its first configuration...")
-    for cmd in (["delete", "pod", "stalwart-0"],
-                ["rollout", "status", "statefulset/stalwart", "--timeout=180s"]):
-        result = subprocess.run(["kubectl", "-n", "stalwart", *cmd],
-                                capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            click.echo(click.style(
-                f"⚠️  Stalwart restart failed: {result.stderr.strip()}\n"
-                "   Run: kubectl -n stalwart delete pod stalwart-0", fg="yellow"))
-            return False
-    click.echo("  ✔  Stalwart restarted")
-    return True
-
-
 def verify_deployment(domain: str | None = None, timeout: int = 600,
                       poll_interval: int = 10, url_timeout: int = 300) -> bool:
     """Verify a deployment in two phases and return True only if both pass:

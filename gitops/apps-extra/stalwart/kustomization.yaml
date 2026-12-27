@@ -11,5 +11,6 @@ resources:
   - certificate.yaml
   - dns-records.yaml
   - provision-job.yaml
+  - restart.yaml
   - provision-config-job.yaml
   - networkpolicy.yaml

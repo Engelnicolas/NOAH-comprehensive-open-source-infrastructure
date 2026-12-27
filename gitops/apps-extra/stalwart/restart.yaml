@@ -1,0 +1,127 @@
+---
+# Restarts Stalwart once per apply-plan revision, as the last step of the
+# stalwart-config Job: the server reads new listeners and the OIDC client only
+# at startup (DESIGN.md deviation 12).
+#
+# "Once per revision", not "after every run": the Job is deleted a day after it
+# finishes and Flux re-creates it, which would otherwise cut mail every day.
+#
+# The pod is DELETED, not `rollout restart`ed: Flux reverts the annotation that
+# command adds, which restarts the server a second time.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stalwart-config
+  namespace: stalwart
+automountServiceAccountToken: false
+---
+# Exactly one pod and one ConfigMap, both by name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: stalwart-config
+  namespace: stalwart
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["stalwart-0"]
+    verbs: ["get", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["stalwart-loaded-revision"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: stalwart-config
+  namespace: stalwart
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: stalwart-config
+subjects:
+  - kind: ServiceAccount
+    name: stalwart-config
+    namespace: stalwart
+---
+# Written by the Job. IfNotPresent: Flux creates it, then never resets it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stalwart-loaded-revision
+  namespace: stalwart
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: IfNotPresent
+data:
+  revision: ""
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stalwart-restart
+  namespace: stalwart
+data:
+  restart.py: |
+    """Delete stalwart-0 when the applied plan revision is not the loaded one."""
+    import json
+    import os
+    import ssl
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+
+    ACCESS = "/var/run/secrets/noah"
+    CORE = "/api/v1/namespaces/stalwart"
+    POD = CORE + "/pods/stalwart-0"
+    STATE = CORE + "/configmaps/stalwart-loaded-revision"
+
+
+    def call(method, path, body=None):
+        """Kubernetes API call; None when the object does not exist."""
+        with open(ACCESS + "/token") as f:
+            token = f.read()
+        request = urllib.request.Request(
+            "https://kubernetes.default.svc" + path, method=method,
+            data=json.dumps(body).encode() if body else None,
+            headers={"Authorization": "Bearer " + token,
+                     "Content-Type": "application/merge-patch+json"})
+        context = ssl.create_default_context(cafile=ACCESS + "/ca.crt")
+        try:
+            with urllib.request.urlopen(request, context=context, timeout=15) as reply:
+                return json.load(reply)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+
+
+    def ready(pod):
+        return any(c["type"] == "Ready" and c["status"] == "True"
+                   for c in pod.get("status", {}).get("conditions", []))
+
+
+    def main(revision, attempts=60, pause=5):
+        state = call("GET", STATE) or {}
+        if (state.get("data") or {}).get("revision") == revision:
+            print("revision " + revision + " already loaded, nothing to do")
+            return 0
+        old = call("GET", POD)
+        if old:
+            call("DELETE", POD)
+        # Recorded before the wait: a slow start must not delete the pod again.
+        call("PATCH", STATE, {"data": {"revision": revision}})
+        for _ in range(attempts):
+            pod = call("GET", POD)
+            if pod and ready(pod) and (
+                    not old or pod["metadata"]["uid"] != old["metadata"]["uid"]):
+                print("stalwart restarted with revision " + revision)
+                return 0
+            time.sleep(pause)
+        print("stalwart is not ready after its restart", file=sys.stderr)
+        return 1
+
+
+    if __name__ == "__main__":
+        sys.exit(main(os.environ["PLAN_REVISION"]))

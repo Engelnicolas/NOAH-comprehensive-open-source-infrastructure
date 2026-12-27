@@ -158,8 +158,8 @@ data:
         # address-based rule would turn the public port 25 into an open relay.
         # KNOWN LIMIT: ReloadSettings does not start a listener that did not
         # exist when the server booted. After the FIRST run of this plan the
-        # relay only answers once the pod has restarted:
-        #   kubectl -n stalwart rollout restart statefulset/stalwart
+        # relay only answers once the pod has restarted, which the Job does for
+        # every new plan revision (restart.yaml).
         listener("relay", 2525, "smtp", False, False),
         {"@type": "update", "object": "MtaStageAuth",
          "value": {"require": {"match": {},

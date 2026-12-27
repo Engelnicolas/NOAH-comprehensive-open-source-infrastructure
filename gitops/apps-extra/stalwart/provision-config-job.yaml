@@ -1,7 +1,8 @@
 ---
 # Reconciles the NOAH Stalwart configuration into the v0.16 datastore over the
 # management API. The init container renders the apply plan from mounted secrets
-# (DKIM key, TLS cert) + ${DOMAIN}; the cli container applies it. Idempotent —
+# (DKIM key, TLS cert) + ${DOMAIN}; the cli container applies it, then `restart`
+# reloads the server when the plan revision is new (restart.yaml). Idempotent —
 # every op uses matchOn, so re-runs are no-ops. Flux re-creates the Job on each
 # reconcile (force annotation), which also picks up rotated certs.
 #
@@ -28,6 +29,9 @@ spec:
         noah/apply-plan-revision: "8"
     spec:
       restartPolicy: OnFailure
+      serviceAccountName: stalwart-config
+      # The API token goes to the `restart` container alone (volume api-access).
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
@@ -51,6 +55,20 @@ spec:
         - name: tls-secret
           secret:
             secretName: mail-tls
+        - name: restart-script
+          configMap:
+            name: stalwart-restart
+        - name: api-access
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
       initContainers:
         - name: render
           image: python:3.12-slim
@@ -76,7 +94,6 @@ spec:
               readOnly: true
             - name: work
               mountPath: /work
-      containers:
         - name: apply
           image: stalwartlabs/cli:1.0.10
           args: ["apply", "--file", "/work/plan.ndjson"]
@@ -113,3 +130,24 @@ spec:
               mountPath: /work
             - name: tmp
               mountPath: /tmp
+      containers:
+        # Last, once the plan is applied: see restart.yaml.
+        - name: restart
+          image: python:3.12-slim
+          command: ["python", "/scripts/restart.py"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: PLAN_REVISION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['noah/apply-plan-revision']
+          volumeMounts:
+            - name: restart-script
+              mountPath: /scripts
+            - name: api-access
+              mountPath: /var/run/secrets/noah
+              readOnly: true

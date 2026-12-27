@@ -259,7 +259,9 @@ deployment of the network baseline.
     stage. Way out: annotate it with `reconcile.fluxcd.io/requestedAt` and `resetAt`.
 12. **Stalwart is restarted by deleting its pod** (27 December 2026). Flux reverts the
     annotation `kubectl rollout restart` adds, which restarts the server twice.
-    `cluster bootstrap` now does it when the pod is older than its configuration.
+    The `stalwart-config` Job does it, once per plan revision
+    (`gitops/apps-extra/stalwart/restart.yaml`): its rights cover that pod and one
+    ConfigMap that records the revision loaded.
 13. **`ufw.service` active does not mean ufw filters** (27 December 2026). It is active on
     the stock Ubuntu image with `ENABLED=no`: the preflight and the `host-firewall` role
     read `/etc/ufw/ufw.conf`.

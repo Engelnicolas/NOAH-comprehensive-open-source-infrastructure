@@ -291,31 +291,3 @@ class TestHostFirewallReport:
         total, top = summarise_host_drops(text)
         assert total == 4
         assert top[0] == "198.51.100.9 → tcp/10250 ×3"
-
-
-# ---------------------------------------------------------------------------
-# restart_stalwart_if_stale
-# ---------------------------------------------------------------------------
-
-class TestRestartStalwart:
-    OLD, NEW = "2026-12-27T17:05:00Z", "2026-12-27T17:08:14Z"
-
-    def _run(self, configured, started, rc=0):
-        times = {"job/stalwart-config": configured, "pod/stalwart-0": started}
-        with patch.object(vu, "_stalwart_time", side_effect=lambda r, _p: times[r]), \
-             patch.object(vu.subprocess, "run",
-                          return_value=MagicMock(returncode=rc, stderr="boom")) as run:
-            return vu.restart_stalwart_if_stale(), [c.args[0] for c in run.call_args_list]
-
-    def test_restarts_a_pod_older_than_its_configuration(self):
-        ok, commands = self._run(self.NEW, self.OLD)
-        assert ok
-        assert commands[0][-3:] == ["delete", "pod", "stalwart-0"]
-        assert "restart" not in commands[1]  # Flux reverts `rollout restart`
-
-    def test_leaves_an_up_to_date_or_absent_server_alone(self):
-        assert self._run(self.OLD, self.NEW) == (True, [])
-        assert self._run("", "") == (True, [])
-
-    def test_reports_a_failed_restart(self):
-        assert self._run(self.NEW, self.OLD, rc=1)[0] is False

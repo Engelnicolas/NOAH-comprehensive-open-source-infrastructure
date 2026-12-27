@@ -332,7 +332,8 @@ are applied by the `stalwart-config` Job from the plan in
 `gitops/apps-extra/stalwart/apply-plan-configmap.yaml`. Flux re-creates that Job
 only when the Job itself changes, so **every edit of the plan must also bump
 `noah/apply-plan-revision`** in `provision-config-job.yaml` — otherwise the new
-plan is silently never applied.
+plan is silently never applied. The Job then restarts Stalwart, once per revision:
+expect a mail interruption of about a minute.
 
 **Notifications.** Authentik (`authentik.email` values) and Nextcloud
 (`mail.config.php`) send their mail through an in-cluster relay listener of

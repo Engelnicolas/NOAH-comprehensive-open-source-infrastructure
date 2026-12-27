@@ -365,12 +365,8 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     # apps is asynchronous. Wait for convergence and print a clear verdict so
     # the operator knows whether the cluster actually deployed.
     if rc == 0 and not no_wait:
-        from Scripts.cluster_create.verify_utils import (
-            restart_stalwart_if_stale,
-            verify_deployment,
-        )
-        if not (verify_deployment(domain=domain, timeout=verify_timeout, url_timeout=url_timeout)
-                and restart_stalwart_if_stale()):
+        from Scripts.cluster_create.verify_utils import verify_deployment
+        if not verify_deployment(domain=domain, timeout=verify_timeout, url_timeout=url_timeout):
             rc = 1
     elif rc == 0 and no_wait:
         click.echo("\nℹ️  Flux reconciles asynchronously. Check the deployment with:")
