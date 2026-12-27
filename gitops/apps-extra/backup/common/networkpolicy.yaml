@@ -1,0 +1,18 @@
+---
+# To Garage, S3 over TLS only: neither SSH (22) nor the Garage cluster ports.
+# GARAGE_NODE_CIDRS is a YAML list, one /32 per node, from the backup-vars Secret.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backup
+spec:
+  description: "backup and restore Jobs - Garage S3 API"
+  endpointSelector:
+    matchLabels:
+      app: backup
+  egress:
+    - toCIDR: ${GARAGE_NODE_CIDRS}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

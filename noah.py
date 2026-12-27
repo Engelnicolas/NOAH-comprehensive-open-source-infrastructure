@@ -95,6 +95,7 @@ from Scripts.env_init.environment_initializer import (
 from Scripts.security import ensure_security_initialized, get_security_config
 from Scripts.security.canonical_store import InsecureStoreError
 from Scripts.security.rotate_cli import register_rotate_command  # type: ignore
+from Scripts.security.security_manager import BACKUP_APPS  # type: ignore
 from Scripts.security.security_manager import NoahSecurityManager as SecretManager
 from Scripts.utils.config_loader import ConfigLoader
 
@@ -1227,8 +1228,12 @@ def reset(force):
               help='Deploy Jitsi Meet at meet.<domain>, organisers signing in through '
                    'Authentik (off in the repository; needs inbound UDP 10000). '
                    'Without the option, the current choice is kept.')
+@click.option('--with-backups/--without-backups', 'with_backups', default=None,
+              help='Back up the databases, files and mail to Garage every six hours '
+                   '(off in the repository; needs `garage provision`). Without the '
+                   'option, the current choice is kept.')
 @click.pass_context
-def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi):
+def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
     from Scripts.gitops.gitops_init import setup_gitops
     from Scripts.security.canonical_store import get_canonical_store
@@ -1256,6 +1261,8 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi):
     click.echo(f"  Stalwart: {'enabled (--without-stalwart to leave mail out)' if with_stalwart else 'disabled'}")
     if with_jitsi is not None:
         click.echo(f"  Jitsi   : {'enabled' if with_jitsi else 'disabled'}")
+    if with_backups is not None:
+        click.echo(f"  Backups : {'enabled' if with_backups else 'disabled'}")
     click.echo("")
 
     try:
@@ -1266,6 +1273,7 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi):
             node_public_ip=node_ip,
             with_stalwart=with_stalwart,
             with_jitsi=with_jitsi,
+            with_backups=with_backups,
         )
     except Exception as e:
         print_status(f"[ERROR] {e}", "ERROR")
@@ -1321,6 +1329,35 @@ def update_sops():
 def doctor(ctx):
     """Diagnose NOAH environment and dependencies"""
     diagnose_noah_environment(ctx)
+
+@cli.group()  # type: ignore
+@click.pass_context
+def backup(ctx):
+    """Back up and restore Authentik, Nextcloud and Stalwart (needs cluster access)"""
+
+@backup.command('run')
+@click.argument('app', type=click.Choice(BACKUP_APPS))
+def backup_run_cmd(app):
+    """Back up one application now, and wait for the result"""
+    from Scripts.backup.backup_ops import run_backup
+    run_backup(app)
+
+@backup.command('list')
+@click.argument('app', type=click.Choice(BACKUP_APPS))
+def backup_list_cmd(app):
+    """Show the last successful backup and the snapshots it left"""
+    from Scripts.backup.backup_ops import list_backups
+    list_backups(app)
+
+@backup.command('restore')
+@click.argument('app', type=click.Choice(BACKUP_APPS))
+@click.option('--snapshot', default='latest', show_default=True,
+              help='Snapshot ID given by `backup list`')
+@click.confirmation_option(prompt='This stops the application and replaces its current data. Continue?')
+def backup_restore_cmd(app, snapshot):
+    """Replace the data of one application with a snapshot"""
+    from Scripts.backup.backup_ops import restore
+    restore(app, snapshot)
 
 @cli.group()  # type: ignore
 @click.pass_context

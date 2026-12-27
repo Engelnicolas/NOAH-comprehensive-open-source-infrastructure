@@ -11,6 +11,7 @@ installation see the [Deployment Guide](DEPLOYMENT_GUIDE.md).
 2. [Anatomy of `gitops/`](#anatomy-of-gitops)
 3. [Secrets](#secrets)
 4. [Garage object storage](#garage-object-storage)
+5. [Backups](#backups)
 5. [Mail (Stalwart)](#mail-stalwart)
 6. [Video meetings (Jitsi)](#video-meetings-jitsi)
 7. [Network baseline](#network-baseline)
@@ -230,6 +231,7 @@ them, and steps 2 and 3 then fail by **hanging** rather than by refusing.
 | `pg-wal` | CNPG / Barman | `garage-pgwal` | namespace `cnpg-system` |
 | `velero` | Velero | `garage-velero` | namespace `velero` |
 | `logs` | VictoriaLogs / Loki | `garage-logs` | namespace `observability` |
+| `backups` | restic, see [Backups](#backups) | `garage-backup` | namespaces `authentik`, `nextcloud`, `stalwart` |
 | `git-mirror` | GitOps mirror | `garage-gitmirror` | **no manifest** — consumed outside the cluster |
 
 **One key per bucket, never a shared key.** Garage distinguishes only
@@ -301,6 +303,40 @@ Also required before production, and not delivered by moving to three nodes:
 > ability of a node to find its pool again.
 
 ---
+
+## Backups
+
+Every six hours: the databases of Authentik and Nextcloud, Nextcloud's files, and all of
+Stalwart. Kept: the last 4, then 7 daily, 4 weekly and 6 monthly. Decisions: `DESIGN.md`, B.
+
+Enable them once Garage is deployed **with TLS**:
+
+```bash
+python3 noah.py garage provision --from-infra Infra/<target>/infra-inventory.json
+python3 noah.py setup gitops --domain your-domain.com --with-backups
+python3 noah.py secrets apply      # BEFORE the push: the Jobs need these Secrets
+git add gitops clusters && git commit -m 'feat: enable backups' && git push
+```
+
+Replay `garage provision` and `secrets apply` after rebuilding a Garage node: its address
+and certificate change.
+
+```bash
+python3 noah.py backup run nextcloud                         # now, and wait
+python3 noah.py backup list nextcloud                        # last success, snapshots
+python3 noah.py backup restore nextcloud --snapshot 834e4bdf # stops the application
+```
+
+A failed restore leaves the application stopped and Flux suspended; fix the cause and run it
+again. After restoring Nextcloud, run `occ files:scan --all`. To restore on a new machine:
+bootstrap with the **same** canonical store, wait for convergence, then restore Authentik
+first.
+
+> **The backup passwords exist only in `Secrets/canonical-secrets.enc.yaml`.** Without that
+> file and `Age/keys.txt`, kept offline, the backups are unreadable. They are never rotated:
+> `secrets rotate --service backup` is refused.
+
+Nothing alerts on a failed backup: check with `backup list`.
 
 ## Mail (Stalwart)
 
@@ -751,7 +787,7 @@ git add gitops/ && git commit -m "apps: move authentik to sso." && git push
 | `Age/keys.txt` lost, backup intact | Restore the backup as `Age/keys.txt`, then re-run bootstrap. |
 | Canonical store **or** Age key lost | Generated secrets are unrecoverable. Restore the offline backup of `Secrets/canonical-secrets.enc.yaml` **and** `Age/keys.txt`. |
 | GitOps repo gone | Restore from any clone — Flux re-reconciles. Secrets are unaffected (not in Git); re-run `secrets apply` if needed. |
-| Garage machines gone | Rebuild them (`garage infra apply`), then `garage deploy && garage provision`. The **same** S3 credentials are re-imported from the canonical store, so nothing in the cluster has to change. |
+| Garage machines gone | Rebuild them (`garage infra apply`), then `garage deploy && garage provision`. The **same** S3 credentials are re-imported from the canonical store, so nothing in the cluster has to change, except the address and certificate used by [Backups](#backups): run `secrets apply`. |
 | `Age/garage-admin.txt` lost | Every Garage administration secret is unrecoverable, and `Age/keys.txt` **cannot** decrypt them — that separation is the feature. Restore the offline escrow copy. |
 
 **Back up regularly — but not into one archive.** The cluster domain and the
@@ -779,6 +815,7 @@ tar -czf noah-garage-admin-$(date +%Y%m%d).tar.gz \
 | `cluster` | `bootstrap` / `add-nodes` / `status` / `verify` / `destroy` | Cluster lifecycle |
 | `flux` | `sync` / `status` / `logs` | Drive the FluxCD controllers |
 | `garage` | `deploy` / `provision` / `status` / `nat` / `admin *` / `infra *` | Object storage outside the cluster |
+| `backup` | `run` / `list` / `restore` | Databases, files and mail, to Garage |
 | `secrets` | `apply` / `rotate` / `canonical` / `generate` / `regenerate` / `validate` / `init` | Manage the canonical store |
 | `password` | `show-password` / `new` | Authentik admin credentials |
 | `certificates` | `deploy-manager` / `generate-certs` / `list` | TLS certificate helpers |

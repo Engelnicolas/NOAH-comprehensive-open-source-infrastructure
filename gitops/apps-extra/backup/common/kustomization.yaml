@@ -1,0 +1,19 @@
+---
+# Shared by the three applications, once per namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: backup-scripts
+    files:
+      - repo.sh
+      - backup.sh
+      - restore.sh
+      - dump-db.sh
+      - restore-db.sh
+      - copy-rocksdb.sh
+    options:
+      annotations:
+        # Shell variables are not Flux variables.
+        kustomize.toolkit.fluxcd.io/substitute: disabled

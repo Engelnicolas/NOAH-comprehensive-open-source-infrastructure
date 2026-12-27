@@ -40,7 +40,7 @@ A target is announced as supported only once it passes the acceptance criteria o
 specification (`Specs/hebergement-ovh-baremetal.md` §10). The OVHcloud facts this guide
 relies on are marked *unverified* until a first installation checks them.
 
-**Outside AWS, without a Garage tier there is no backup at all**: the data of Authentik,
+**Without a Garage tier and [backups enabled](OPERATIONS_GUIDE.md#backups), there is no backup at all**: the data of Authentik,
 Nextcloud and Stalwart lives once, on the machine's disk. Do not present such an
 installation as production.
 

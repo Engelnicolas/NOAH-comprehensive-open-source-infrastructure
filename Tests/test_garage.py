@@ -444,10 +444,10 @@ class TestProvisioningIdempotence:
         assert len(allows) == len(GARAGE_S3_SERVICES)
         assert all(a["permissions"] == ["read", "write"] for a in allows)
 
-    def test_the_five_buckets_of_the_specification(self):
+    def test_the_five_buckets_of_the_specification_and_the_backups(self):
         from Scripts.security.security_manager import GARAGE_S3_SERVICES
         assert set(GARAGE_S3_SERVICES.values()) == {
-            "nextcloud-objects", "pg-wal", "velero", "git-mirror", "logs",
+            "nextcloud-objects", "pg-wal", "velero", "git-mirror", "logs", "backups",
         }
 
     def test_owner_key_is_granted_owner_on_every_bucket(self):

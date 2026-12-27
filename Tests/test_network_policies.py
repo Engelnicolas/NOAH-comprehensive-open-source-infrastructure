@@ -22,6 +22,8 @@ STALWART_HOST = BASELINE / 'stalwart/host-policy.yaml'
 # Jitsi is opt-in (J3): checked here whether listed or not.
 JITSI = REPO_ROOT / 'gitops/apps-extra/jitsi/networkpolicy.yaml'
 JITSI_HOST = BASELINE / 'jitsi/host-policy.yaml'
+# Opt-in too (--with-backups); its variable is checked in test_backup.py.
+BACKUP = REPO_ROOT / 'gitops/apps-extra/backup/common/networkpolicy.yaml'
 POLICY_KINDS = {'CiliumNetworkPolicy', 'CiliumClusterwideNetworkPolicy'}
 # The only variables a policy may use: those the flux-bootstrap role seeds into
 # cluster-vars, which Flux substitutes into this Kustomization.
@@ -151,7 +153,7 @@ class TestAllowRules:
                 assert f'--from-literal={var}=' in seeded, f'{var} is not seeded in cluster-vars'
 
     def test_cloud_metadata_is_never_allowed(self):
-        for path in _policy_files():
+        for path in [*_policy_files(), BACKUP]:
             text = '\n'.join(l for l in path.read_text().splitlines()
                              if not l.lstrip().startswith('#'))
             assert '169.254.169.254' not in text, path.name

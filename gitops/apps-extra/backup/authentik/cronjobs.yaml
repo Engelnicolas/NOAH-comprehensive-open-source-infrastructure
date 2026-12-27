@@ -1,0 +1,238 @@
+---
+# Authentik keeps everything in PostgreSQL.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "10 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 18000
+      template:
+        metadata:
+          labels:
+            app: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump-db
+              image: postgres:17.11-trixie
+              command: [sh, /scripts/dump-db.sh]
+              env:
+                - name: PGHOST
+                  value: authentik-postgresql
+                - name: PGUSER
+                  value: authentik
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: authentik-postgresql
+                      key: password
+                - name: PGDATABASE
+                  value: authentik
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command:
+                - sh
+                - /scripts/backup.sh
+                - /backup/db
+              env:
+                - name: APP
+                  value: authentik
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: RESTIC_CACERT
+                  value: /repository/ca.crt
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic
+              envFrom:
+                - secretRef:
+                    name: backup-repository
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+                - name: repository
+                  mountPath: /repository
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+            - name: repository
+              secret:
+                secretName: backup-repository
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+---
+# Never scheduled: `noah backup restore` stops the application, then runs it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 86400
+      template:
+        metadata:
+          labels:
+            app: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command:
+                - sh
+                - /scripts/restore.sh
+                - /backup/db
+              env:
+                - name: APP
+                  value: authentik
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: RESTIC_CACERT
+                  value: /repository/ca.crt
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic
+                # Replaced by `noah backup restore --snapshot`.
+                - name: SNAPSHOT
+                  value: latest
+              envFrom:
+                - secretRef:
+                    name: backup-repository
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+                - name: repository
+                  mountPath: /repository
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          containers:
+            - name: restore-db
+              image: postgres:17.11-trixie
+              command: [sh, /scripts/restore-db.sh]
+              env:
+                - name: PGHOST
+                  value: authentik-postgresql
+                - name: PGUSER
+                  value: authentik
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: authentik-postgresql
+                      key: password
+                - name: DB_NAME
+                  value: authentik
+                - name: DB_OWNER
+                  value: authentik
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+            - name: repository
+              secret:
+                secretName: backup-repository
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}

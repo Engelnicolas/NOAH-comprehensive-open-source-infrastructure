@@ -57,9 +57,13 @@ GARAGE_S3_SERVICES: dict[str, str] = {
     "garage-nextcloud": "nextcloud-objects",   # primary object storage, lot 5
     "garage-pgwal":     "pg-wal",              # CNPG / Barman WAL, lot 4
     "garage-velero":    "velero",              # cluster backups, lot 8
+    "garage-backup":    "backups",             # restic: databases, files, mail
     "garage-gitmirror": "git-mirror",          # §13.1 — keeps gitops/ in class R
     "garage-logs":      "logs",                # audit retention, lot 13
 }
+
+#: Applications with a restic repository (gitops/apps-extra/backup/<app>/).
+BACKUP_APPS = ("authentik", "nextcloud", "stalwart")
 
 
 class NoahSecurityManager:
@@ -235,6 +239,13 @@ class NoahSecurityManager:
                 'jvb_auth_password': lambda: self.generate_secure_password(32, include_special=False),
                 'turn_secret': lambda: self.generate_secure_password(48, include_special=False),
             }
+        elif service_name == 'backup':
+            # One password per application: the credentials of one namespace do
+            # not decrypt the backups of the others.
+            required = {
+                f'{app}_password': lambda: self.generate_secure_password(48, include_special=False)
+                for app in BACKUP_APPS
+            }
         elif service_name in GARAGE_S3_SERVICES:
             # Generated HERE and imported into Garage afterwards (G2). What
             # this removes is the fragile point the specification set out to
@@ -300,6 +311,12 @@ class NoahSecurityManager:
         Returns:
             Updated secrets dict
         """
+        if service_name == 'backup':
+            # The store keeps no previous value: every existing backup would
+            # become unreadable, for good.
+            print("[ERROR] Backup passwords cannot be rotated: existing backups "
+                  "would be lost. See docs/OPERATIONS_GUIDE.md, Backups.")
+            return {}
         try:
             from Scripts.security.canonical_store import get_canonical_store
             store = get_canonical_store(self.project_root)

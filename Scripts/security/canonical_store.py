@@ -66,7 +66,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -558,6 +558,16 @@ class CanonicalSecretsStore:
     def set_node_public_ip(self, node_public_ip: str) -> bool:
         self.data.setdefault("cluster", {})["node_public_ip"] = node_public_ip
         self.data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        return self.save()
+
+    def get_garage_endpoint(self) -> dict:
+        """Garage nodes and their TLS certificates, or {} before `garage provision`."""
+        return self.data.get("cluster", {}).get("garage_endpoint") or {}
+
+    def set_garage_endpoint(self, nodes: list[str], ca_pem: str) -> bool:
+        self.data.setdefault("cluster", {})["garage_endpoint"] = {
+            "nodes": list(nodes), "ca_pem": ca_pem}
+        self.data["updated_at"] = datetime.now(UTC).isoformat()
         return self.save()
 
     # ---------------- Schema Upgrade ----------------

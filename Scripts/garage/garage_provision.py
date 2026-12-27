@@ -83,6 +83,9 @@ _KEY_ID_PATTERN = re.compile(r"\bGK[0-9a-f]{24}\b")
 
 _GARAGE_ENV = "GARAGE_CONFIG_FILE=/etc/garage/garage.toml"
 
+#: Written by the garage-proxy role.
+_TLS_CERTIFICATE = "/etc/garage/tls/garage.crt"
+
 
 # ---------------------------------------------------------------------------
 # Planning — pure, hence testable without a machine
@@ -268,6 +271,7 @@ def run_provision(
         raise GarageDeployError("Pass --nodes or --from-infra.")
 
     # --- Generate and persist BEFORE touching Garage (G2) ------------------
+    from Scripts.security.canonical_store import get_canonical_store
     from Scripts.security.security_manager import NoahSecurityManager
     manager = NoahSecurityManager(project_root=project_root)
     credentials = {
@@ -319,6 +323,22 @@ def run_provision(
                    f"{len(actions) - len(creates) - len(imports)} grant(s) to assert")
 
         _run_remote(ssh, render_script(actions, secrets_by_key))
+
+        # The certificates are self-signed, one per node: the backup Jobs trust
+        # exactly these.
+        certificates = [
+            _run_remote(
+                ssh_command(node["address"], ssh_user, key, bastion, bastion_user),
+                f"cat {_TLS_CERTIFICATE}\n", quiet=True,
+            ).stdout.strip()
+            for node in node_list
+        ]
+        if all(c.startswith("-----BEGIN CERTIFICATE-----") for c in certificates):
+            get_canonical_store(project_root).set_garage_endpoint(
+                [node["address"] for node in node_list], "\n".join(certificates))
+        else:
+            click.echo("⚠️  No TLS certificate on every node: the address of Garage is "
+                       "not recorded, and `setup gitops --with-backups` will refuse.")
 
         click.echo("")
         click.echo("✅ Provisioning complete. Deliver the S3 credentials to the "

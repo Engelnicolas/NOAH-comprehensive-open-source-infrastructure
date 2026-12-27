@@ -79,6 +79,14 @@ FAKE_SECRETS = {
     "REPLACE_WITH_GARAGE_VELERO_SECRET":    "5" * 64,
     "REPLACE_WITH_GARAGE_LOGS_KEY_ID":      "GK" + "6" * 24,
     "REPLACE_WITH_GARAGE_LOGS_SECRET":      "7" * 64,
+    "REPLACE_WITH_GARAGE_BACKUP_KEY_ID":    "GK" + "8" * 24,
+    "REPLACE_WITH_GARAGE_BACKUP_SECRET":    "9" * 64,
+    "REPLACE_WITH_GARAGE_NODES":            "'10.0.2.20 10.0.2.21'",
+    "REPLACE_WITH_GARAGE_NODE_CIDRS":       "[10.0.2.20/32, 10.0.2.21/32]",
+    "REPLACE_WITH_GARAGE_CA_PEM":           "fake-ca-pem",
+    "REPLACE_WITH_BACKUP_AUTHENTIK_PASSWORD": "restic-authentik",
+    "REPLACE_WITH_BACKUP_NEXTCLOUD_PASSWORD": "restic-nextcloud",
+    "REPLACE_WITH_BACKUP_STALWART_PASSWORD":  "restic-stalwart",
     "admin@example.com":                   f"admin@{DOMAIN}",
     "example.com":                         DOMAIN,
 }
@@ -159,6 +167,7 @@ class TestGetOrGenerateSecrets:
             "nextcloud":  {"oidc_client_id": "nextcloud"},
             "stalwart":   {"oidc_client_id": "stalwart", "dkim_private_key": ""},
             "jitsi":      {},
+            "backup":     {},
         }[svc]
 
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=mock_store), \
@@ -183,6 +192,8 @@ class TestGetOrGenerateSecrets:
             "garage-velero":    {"access_key_id": "GK3", "secret_access_key": "s3"},
             "garage-gitmirror": {"access_key_id": "GK4", "secret_access_key": "s4"},
             "garage-logs":      {"access_key_id": "GK5", "secret_access_key": "s5"},
+            "garage-backup":    {"access_key_id": "GK6", "secret_access_key": "s6"},
+            "backup":           {"authentik_password": "r1"},
         }[svc]
 
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=mock_store), \
@@ -214,9 +225,10 @@ class TestRenderAppSecretManifests:
         # + 4 Garage S3 (nextcloud, pg-wal, velero, logs — Garage.md §7).
         #   NOT five: garage-gitmirror is consumed outside the cluster and
         #   deliberately has no manifest.
+        # + 4 backup (one repository per application, and the Flux variables)
         out = self._render(project_root)
-        assert out.count("apiVersion: v1") == 17
-        assert out.count("kind: Secret") == 17
+        assert out.count("apiVersion: v1") == 21
+        assert out.count("kind: Secret") == 21
         assert "\n---\n" in out  # multi-document stream
 
     def test_all_placeholders_filled(self, project_root):
@@ -585,6 +597,8 @@ APPS_EXTRA = ('nextcloud',)
 OPTIONAL_APPS_EXTRA = ('stalwart',)
 # In the repository but listed only by `setup gitops --with-jitsi` (J3).
 OPT_IN_APPS_EXTRA = ('jitsi',)
+# Not an application: listed per application by `setup gitops --with-backups`.
+BACKUPS = 'backup'
 
 
 def _load_yaml(path):
@@ -594,7 +608,7 @@ def _load_yaml(path):
 class TestAppsExtraWiring:
     def test_kustomization_lists_exactly_the_default_apps(self):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
-        assert sorted(set(listed) - set(OPT_IN_APPS_EXTRA)) == sorted(
+        assert sorted(e for e in set(listed) - set(OPT_IN_APPS_EXTRA) if not e.startswith(f'{BACKUPS}/')) == sorted(
             APPS_EXTRA + OPTIONAL_APPS_EXTRA)
 
     def test_every_app_directory_is_default_or_optional(self):
@@ -603,7 +617,7 @@ class TestAppsExtraWiring:
             p.name for p in (REPO_ROOT / 'gitops/apps-extra').iterdir()
             if p.is_dir() and not p.name.startswith('.')
         )
-        assert on_disk == sorted(APPS_EXTRA + OPTIONAL_APPS_EXTRA + OPT_IN_APPS_EXTRA)
+        assert on_disk == sorted((*APPS_EXTRA, *OPTIONAL_APPS_EXTRA, *OPT_IN_APPS_EXTRA, BACKUPS))
 
     @pytest.mark.parametrize('app', APPS_EXTRA)
     def test_app_is_listed(self, app):

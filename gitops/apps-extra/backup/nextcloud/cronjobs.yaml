@@ -1,0 +1,264 @@
+---
+# The database is dumped first, then the files are read, with Nextcloud running:
+# a file added in between is saved but unknown to the restored database until
+# `occ files:scan --all`. Redis holds only caches and locks, it is not saved.
+# html/ comes from the image; its version.php makes the image upgrade an older
+# restored database.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "25 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 18000
+      template:
+        metadata:
+          labels:
+            app: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump-db
+              image: postgres:17.11-trixie
+              command: [sh, /scripts/dump-db.sh]
+              env:
+                - name: PGHOST
+                  value: nextcloud-postgresql
+                - name: PGUSER
+                  value: nextcloud
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-app
+                      key: db-password
+                - name: PGDATABASE
+                  value: nextcloud
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command:
+                - sh
+                - /scripts/backup.sh
+                - /backup/db
+                - /backup/files/data
+                - /backup/files/config
+                - /backup/files/custom_apps
+                - /backup/files/themes
+                - /backup/files/html/version.php
+              env:
+                - name: APP
+                  value: nextcloud
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: RESTIC_CACERT
+                  value: /repository/ca.crt
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic
+              envFrom:
+                - secretRef:
+                    name: backup-repository
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+                - name: live
+                  mountPath: /backup/files
+                  readOnly: true
+                - name: repository
+                  mountPath: /repository
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+            - name: repository
+              secret:
+                secretName: backup-repository
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: live
+              persistentVolumeClaim:
+                claimName: nextcloud-nextcloud
+---
+# Never scheduled: `noah backup restore` stops the application, then runs it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 86400
+      template:
+        metadata:
+          labels:
+            app: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command:
+                - sh
+                - /scripts/restore.sh
+                - /backup/db
+                - /backup/files/data
+                - /backup/files/config
+                - /backup/files/custom_apps
+                - /backup/files/themes
+                - /backup/files/html
+              env:
+                - name: APP
+                  value: nextcloud
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: RESTIC_CACERT
+                  value: /repository/ca.crt
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic
+                # Replaced by `noah backup restore --snapshot`.
+                - name: SNAPSHOT
+                  value: latest
+              envFrom:
+                - secretRef:
+                    name: backup-repository
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+                  # Put owners and modes back on the application's volume.
+                  add: [CHOWN, DAC_OVERRIDE, FOWNER]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+                - name: live
+                  mountPath: /backup/files
+                - name: repository
+                  mountPath: /repository
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          containers:
+            - name: restore-db
+              image: postgres:17.11-trixie
+              command: [sh, /scripts/restore-db.sh]
+              env:
+                - name: PGHOST
+                  value: nextcloud-postgresql
+                - name: PGUSER
+                  value: postgres
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: nextcloud-app
+                      key: db-root-password
+                - name: DB_NAME
+                  value: nextcloud
+                - name: DB_OWNER
+                  value: nextcloud
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+            - name: repository
+              secret:
+                secretName: backup-repository
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: live
+              persistentVolumeClaim:
+                claimName: nextcloud-nextcloud
