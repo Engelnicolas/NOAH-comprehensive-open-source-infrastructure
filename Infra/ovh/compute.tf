@@ -48,7 +48,7 @@ resource "ovh_cloud_instance" "compute" {
   # compute-private-nic.
   networks = concat(
     [{ auto_assign_public_ip = true, network_id = null, subnet_id = null, ip = null }],
-    [for n in ovh_cloud_network_private_vrack_subnet.compute : {
+    [for n in ovh_cloud_network_private_vrack_subnet.garage : {
       auto_assign_public_ip = null
       network_id            = n.network_id
       subnet_id             = n.id

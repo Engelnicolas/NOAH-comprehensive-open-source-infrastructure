@@ -346,9 +346,7 @@ def materialize_ssh_key(store: GarageAdminStore, directory: Path) -> Path:
 # Fields read by tofu_environment(), per provider (E9, E10).
 CLOUD_FIELDS = {
     "aws": ("access_key_id", "secret_access_key", "session_token", "region"),
-    # garage_*: the storage project and its own key (E1).
-    "ovh": ("client_id", "client_secret", "project_service",
-            "garage_client_id", "garage_client_secret", "garage_project_service"),
+    "ovh": ("client_id", "client_secret", "project_service"),
 }
 
 
@@ -399,10 +397,7 @@ def tofu_environment(store: GarageAdminStore, provider: str = "aws") -> dict[str
         # to OVH_* variables, then to ~/.ovh.conf.
         for field, variable in (("client_id", "OVH_CLIENT_ID"),
                                 ("client_secret", "OVH_CLIENT_SECRET"),
-                                ("project_service", "TF_VAR_project_id"),
-                                ("garage_client_id", "TF_VAR_garage_client_id"),
-                                ("garage_client_secret", "TF_VAR_garage_client_secret"),
-                                ("garage_project_service", "TF_VAR_garage_project_id")):
+                                ("project_service", "TF_VAR_project_id")):
             if creds.get(field):
                 env[variable] = creds[field]
     return env

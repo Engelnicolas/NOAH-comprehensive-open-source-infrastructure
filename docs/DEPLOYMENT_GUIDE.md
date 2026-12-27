@@ -249,24 +249,27 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
    it is in place, the API refuses to create a security group and step 1 stops with
    `SMTPPort25Restricted`. Test-only way around, with an open group:
    [`Infra/README.md`](../Infra/README.md#using-infraovh).
-1. **Create the instance** with OpenTofu, in an existing Public Cloud project (billed by
+1. **Create the machines**, the cluster's and two for Garage, with OpenTofu, in an existing Public Cloud project (billed by
    OVHcloud; credentials and details in
    [`Infra/README.md`](../Infra/README.md#using-infraovh)):
 
    ```bash
    export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
+   # and TF_VAR_garage_ssh_public_key, exactly as in Step 1 of the AWS storage tier above
    python3 noah.py garage infra init  --target ovh
    python3 noah.py garage infra apply --target ovh --operator-cidr <your-ip>/32
+   python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
+   python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json
    ```
 
-   Leaving mail out? `export TF_VAR_mail_enabled=false` first.
+   The project must be attached to a vRack. Without Garage, and so **without backups**:
+   `--node-count 0`, and skip the last two commands. Leaving mail out? `export TF_VAR_mail_enabled=false` first.
 2. **By hand instead?** Attach a security group with the same openings as the host
    firewall: the project's `default` group accepts all inbound traffic.
 3. **Note the public address** (output `compute_public_ip`): it is both `--node` and
    `--node-ip`. Pass it to `setup gitops --node-ip` too: only the AWS inventory is read
    automatically.
-4. **Do not attach a private network (vRack)** whose prefix overlaps C10. Without a
-   Garage tier the instance needs no private network.
+4. **Do not attach another private network** whose prefix overlaps C10.
 5. `python3 noah.py cluster preflight --node <ip> --node-ip <ip>`
 6. Steps 4 to 6 below, with
    `cluster bootstrap --node <ip> --operator-cidr <your-ip>/32`.

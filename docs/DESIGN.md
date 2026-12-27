@@ -109,7 +109,7 @@ outbound mail); a physical machine has not been tried.
 |---|---|---|
 | **H1** | A host contract (C1-C12), not a provider list | The existing-host path existed; what was missing was what it assumed |
 | **H2** | One machine, the core of NOAH; Garage never colocated | Colocation voids condition 3. Without a Garage tier there is **no backup** |
-| **H3** | *Revised 27 December 2026.* `Infra/ovh/` creates the OVHcloud security group, SSH key and instance together, in an existing Public Cloud project, and on request (`--node-count`) a Garage tier in a **second** project (E1), behind a managed gateway (E4); a dedicated server is a physical machine. This also reverses E7 (Scaleway first) | The `default` security group of a new project accepts all inbound traffic: an instance created by hand is open unless the operator thinks of it. The §16.8 condition (a complete AWS deployment first) is met. `ovh_cloud_instance` remains untried here (V18) |
+| **H3** | *Revised 27 December 2026.* `Infra/ovh/` creates the OVHcloud security group, SSH key and instance together, in an existing Public Cloud project, with a Garage tier (H12); a dedicated server is a physical machine. This also reverses E7 (Scaleway first) | The `default` security group of a new project accepts all inbound traffic: an instance created by hand is open unless the operator thinks of it. The §16.8 condition (a complete AWS deployment first) is met. `ovh_cloud_instance` remains untried here (V18) |
 | **H4** | A host firewall is mandatory outside AWS: role `host-firewall`, nftables, automatic rollback | Without a security group, API server, kubelet and etcd face the Internet |
 | **H5** | The public address must be fixed (topologies A, B, C); dynamic addresses unsupported | `NODE_PUBLIC_IP` is frozen at bootstrap and published in DNS |
 | **H6** | Hairpin workarounds stay unconditional (CoreDNS rewrite, `/etc/hosts`, local probes) | Needed behind NAT, harmless elsewhere; one path to test |
@@ -118,6 +118,7 @@ outbound mail); a physical machine has not been tried.
 | **H9** | Ubuntu Server 26.04 LTS only (24.04 until 6 December 2026); one version, never two | The roles are `apt`-only and one version is one path to test. 26.04: support to 2031 instead of 2029, kernel 7.0 GA, OpenZFS 2.4 |
 | **H10** | sshd hardened by role `common` on every target, through the drop-in `10-noah-hardening.conf`: no password, no root login, no agent forwarding, TCP forwarding `local` only; effective values checked with `sshd -T`. Not on the Garage nodes, which do not run `common` | Nothing set sshd before: the defaults of an OVHcloud image or a hand installation are unknown. A forwarded agent would give root on the compute node the operator's keys (condition 3); `local` keeps the `ssh -W` jump to Garage (deviation 6) |
 | **H11** | The Garage nodes refuse a kernel outside the GA series of their release (`garage_ga_kernel_series`, compared with the major.minor of `uname -r`), not a kernel whose name contains `-hwe-`. On AWS the role pins the GA series: it installs `linux-aws-<series>` (`linux-aws-7.0`), then removes the rolling `linux-aws`, `linux-image-aws`, `linux-headers-aws`, `linux-tools-aws` | An HWE kernel never carries `hwe` in its name: the former test passed every kernel. The default `linux-aws` of the AWS images rolls to the HWE series during the release's lifetime; 26.04 has no `linux-aws-lts-26.04` but one metapackage per series |
+| **H12** | *27 December 2026.* On OVHcloud, the cluster and Garage share **one project and one API key**, and a first `garage infra apply` creates both. The Garage nodes go out through their own public address, closed to all inbound Internet traffic by the security group. Reverses E1 (two projects) and E4 (managed gateway) | Owner's choice, for a deployment in one go; **risk accepted**: one stolen key, or a closed account, takes the data and the backups. In one project the two tiers share a subnet, and a gateway on it would give the compute node a second default route |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
 AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
@@ -365,11 +366,10 @@ deployment of the network baseline.
   from an address other than the operator's, and IPv6 (the node has an address but did not
   answer from outside).
 - **Garage tier on OVHcloud**, written on 27 December 2026, never applied. To check on
-  the first run: two projects sharing a VLAN on one vRack really see each other; the compute
-  instance is updated in place and keeps its public address; the compute-side subnet gets no
+  the first run: both interfaces of a Garage node are configured at first boot, with one default route; the compute
+  instance is updated in place and keeps its public address; the private subnet gets no
   gateway; the name of the volume in `/dev/disk/by-id` (V13; the compute node shows
-  `virtio-scsi`); Cilium with a second interface; the volume after shelving (V15);
-  a service account limited to one project (E1).
+  `virtio-scsi`); Cilium with a second interface; the volume after shelving (V15).
 - **Ubuntu 26.04 (H9)**: deployed on OVHcloud on 27 December 2026 (compute node only), never
   on AWS or on Garage nodes. The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259

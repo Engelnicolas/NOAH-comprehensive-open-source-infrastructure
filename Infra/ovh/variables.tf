@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # NOAH - Infra/ovh - input variables. Names shared with Infra/aws/ keep the
-# same meaning, but node_count defaults to 0: no Garage tier unless asked for.
+# same meaning, but node_count defaults to 0: `noah garage infra` passes the real count.
 
 variable "state_passphrase" {
   description = "Passphrase of the OpenTofu state (G14), supplied by `noah garage infra` from secret domain 3. DELIBERATELY WITHOUT A DEFAULT: its absence must fail the run."
@@ -57,9 +57,14 @@ variable "mail_enabled" {
 }
 
 variable "use_default_security_group" {
-  description = "Fall back to the project's `default` group, OPEN to the Internet, leaving the nftables host firewall alone in front of the node. For a short test while OVHcloud refuses security group changes (SMTPPort25Restricted). Never with real data."
+  description = "Fall back to the project's `default` group, OPEN to the Internet, leaving the nftables host firewall alone in front of the node. For a short test while OVHcloud refuses security group changes (SMTPPort25Restricted). Never with real data, and refused with a Garage tier."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.use_default_security_group || var.node_count == 0
+    error_message = "The `default` group is open to the Internet and the Garage nodes have a public address: unset use_default_security_group, or deploy without Garage (--node-count 0)."
+  }
 }
 
 variable "meet_enabled" {
@@ -101,7 +106,7 @@ variable "name_prefix" {
 # --- Garage tier (garage.tf) ------------------------------------------------
 
 variable "node_count" {
-  description = "Garage nodes: 0 (none, NO BACKUP), 2 (development) or 3 (production). `noah garage infra` repeats the count already deployed when --node-count is left out."
+  description = "Garage nodes: 0 (none, NO BACKUP), 2 (development) or 3 (production). `noah garage infra` passes 2 on a first deployment, then repeats the count already deployed."
   type        = number
   default     = 0
 
@@ -109,30 +114,6 @@ variable "node_count" {
     condition     = contains([0, 2, 3], var.node_count)
     error_message = "node_count must be 0, 2 or 3: the replication factor derives from it (G8)."
   }
-}
-
-variable "garage_project_id" {
-  description = "ID of the SECOND Public Cloud project, which holds the Garage nodes and volumes (E1). Same vRack as the first."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.node_count == 0 || (can(regex("^[0-9a-f]{32}$", var.garage_project_id)) && var.garage_project_id != var.project_id)
-    error_message = "The Garage tier needs garage_project_id: the 32-character ID of a Public Cloud project OTHER than project_id (E1)."
-  }
-}
-
-variable "garage_client_id" {
-  description = "OAuth2 client of the storage project. Null falls back to the credentials of the compute project, with a warning."
-  type        = string
-  default     = null
-}
-
-variable "garage_client_secret" {
-  description = "Secret of garage_client_id, from secret domain 3."
-  type        = string
-  default     = null
-  sensitive   = true
 }
 
 variable "garage_ssh_public_key" {
@@ -170,7 +151,7 @@ variable "garage_subnet_cidr" {
 }
 
 variable "garage_vlan_id" {
-  description = "VLAN shared by the private networks of the two projects. Must be free on the vRack."
+  description = "VLAN of the private network. Must be free on the vRack."
   type        = number
   default     = 20
 }

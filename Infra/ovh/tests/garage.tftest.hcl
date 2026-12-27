@@ -22,6 +22,9 @@ mock_provider "ovh" {
       size     = 0, status = "ACTIVE", updated_at = null, visibility = "public"
     }] }
   }
+  mock_resource "ovh_cloud_storage_block_volume" {
+    defaults = { id = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0" }
+  }
   mock_resource "ovh_cloud_instance" {
     defaults = { current_state = {
       flavor          = null, group = null, host_id = null, image = null, location = null,
@@ -38,37 +41,12 @@ mock_provider "ovh" {
   }
 }
 
-mock_provider "ovh" {
-  alias = "storage"
-  mock_data "ovh_cloud_instance_flavors" {
-    defaults = { flavors = [
-      for f in [["f32", "b3-32"], ["f4", "d2-4"]] : {
-        id        = f[0], name = f[1], availability_zone = null, description = null, disk = 50,
-        ephemeral = 0, is_public = true, location = null, ram = 4096, region = "GRA11", swap = 0, vcpus = 2
-      }
-    ] }
-  }
-  mock_data "ovh_cloud_instance_images" {
-    defaults = { images = [{
-      id       = "img", name = "Ubuntu 26.04", availability_zone = null, created_at = null,
-      location = null, min_disk = 0, min_ram = 0, os_type = "linux", region = "GRA11",
-      size     = 0, status = "ACTIVE", updated_at = null, visibility = "public"
-    }] }
-  }
-  mock_resource "ovh_cloud_storage_block_volume" {
-    defaults = { id = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0" }
-  }
-}
-
 variables {
   state_passphrase       = "not-a-real-passphrase"
   project_id             = "11111111111111111111111111111111"
   operator_cidr          = "203.0.113.7/32"
   compute_ssh_public_key = "ssh-ed25519 AAAAcluster"
-  garage_project_id      = "22222222222222222222222222222222"
   garage_ssh_public_key  = "ssh-ed25519 AAAAgarage"
-  garage_client_id       = "storage"
-  garage_client_secret   = "not-a-real-secret"
 }
 
 run "without_garage" {
@@ -97,13 +75,13 @@ run "two_nodes" {
   assert {
     condition = alltrue([
       for i in ovh_cloud_instance.garage :
-      i.service_name == var.garage_project_id && length(i.networks) == 1 && i.networks[0].auto_assign_public_ip == null
+      i.service_name == var.project_id && i.networks[0].auto_assign_public_ip && startswith(i.networks[1].ip, "10.0.2.2")
     ])
-    error_message = "Garage nodes: storage project, private interface only."
+    error_message = "Garage nodes: same project, public way out first, then the private segment."
   }
   assert {
-    condition     = output.infra_inventory.egress == "managed-gateway" && output.infra_inventory.bastion == "noah-compute"
-    error_message = "Contract: managed gateway, jump through the compute node."
+    condition     = output.infra_inventory.egress == "direct" && output.infra_inventory.bastion == "noah-compute"
+    error_message = "Contract: own way out, jump through the compute node."
   }
   assert {
     condition     = output.infra_inventory.garage_nodes[1].data_device == "/dev/disk/by-id/*_0b1c2d3e-4f50-6172-8*"
@@ -118,13 +96,13 @@ run "two_nodes" {
   }
 }
 
-run "same_project_is_refused" {
+run "open_group_is_refused" {
   command = plan
   variables {
-    node_count        = 2
-    garage_project_id = "11111111111111111111111111111111"
+    node_count                 = 2
+    use_default_security_group = true
   }
-  expect_failures = [var.garage_project_id]
+  expect_failures = [var.use_default_security_group]
 }
 
 run "cluster_key_is_refused" {

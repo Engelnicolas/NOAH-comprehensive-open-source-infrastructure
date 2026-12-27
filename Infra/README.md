@@ -86,8 +86,8 @@ Rules that are not obvious from the shape:
   A target that gave each machine a public address would fill `public_ip` and
   set `bastion` to `null`, without changing the contract.
 - **`egress`** says how the Garage nodes reach the Internet (E3): `compute-node`
-  (AWS, through role `compute-nat`), `managed-gateway` (OVHcloud) or `direct`
-  (physical machines). `garage deploy` picks its first role from it.
+  (AWS, through role `compute-nat`), `managed-gateway` (no target today) or `direct`
+  (OVHcloud, physical machines). `garage deploy` picks its first role from it.
 - **`garage_cidr`** has no consumer in `Garage.md`. It is produced here because
   this layer creates the subnet, so it is the only one that knows the exact
   prefix. Its consumer is `cilium_sso.md` §6.6, which founds every Garage
@@ -288,37 +288,35 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 ### Garage tier on OVHcloud
 
 **Written and tested with mocked providers (`tofu -chdir=Infra/ovh test`), never
-applied.** `--node-count 2` (or 3) adds, in a **second** Public Cloud project
-(E1): the Garage instances (`d2-4`, private address only), one encrypted volume
-each, a gateway for their way out (E4), a security group and their SSH key. The
-compute node gets a second, private interface.
+applied.** A first `garage infra apply --target ovh` creates it together with the
+cluster's machine, in the same project: two Garage instances (`d2-4`), one
+encrypted volume each, a private network and a security group. `--node-count 3`
+for production, `--node-count 0` to leave it out.
 
-By hand beforehand: create the second project, attach **both projects to the
-same vRack**, and create an OAuth2 service account limited to the second one.
+By hand beforehand: attach the project to a vRack.
 
 ```bash
-python3 noah.py garage admin set-cloud --provider ovh \
-        --field garage_client_id=… --field garage_client_secret=… \
-        --field garage_project_service=<storage project id>
-export TF_VAR_garage_ssh_public_key="…"      # as for AWS, above
-python3 noah.py garage infra plan  --target ovh --operator-cidr 203.0.113.4/32 --node-count 2
-python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32 --node-count 2
+export TF_VAR_compute_ssh_public_key="…" TF_VAR_garage_ssh_public_key="…"   # as for AWS, above
+python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
 python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json
 ```
 
-- **Read the plan**: `ovh_cloud_instance.compute` must be *updated in-place*. If
+- **One project, one API key**: whoever holds it, or an incident on the account,
+  takes the cluster and its backups together (`DESIGN.md` H12).
+- **The Garage nodes have a public address**, for their way out only. The security
+  group lets nothing in from the Internet; SSH and S3 come from the compute node.
+  `TF_VAR_use_default_security_group` is therefore refused with this tier.
+- **Adding it to a running cluster**: give `--node-count 2` once.
+  **Read the plan**: `ovh_cloud_instance.compute` must be *updated in-place*. If
   it says *replaced*, stop: that would erase the cluster. The reverse DNS of the
   mail server is re-created, with the same value.
 - Later commands repeat the deployed node count on their own. `--node-count 0`
   removes the tier **and its data**.
 - No `garage nat` here. `garage deploy` configures the private interface of the
   compute node (role `compute-private-nic`), without touching the public one.
-- The port 25 restriction applies to the second project too, and so does
-  `TF_VAR_use_default_security_group`.
-- Without its own key, the storage project is driven with the first one, with a
-  warning: E1 is then not held.
-- Garage alone backs nothing up: no workload writes to it yet.
+- Garage alone backs nothing up: `setup gitops`, run after `garage provision`,
+  enables the daily backups.
 
 ---
 

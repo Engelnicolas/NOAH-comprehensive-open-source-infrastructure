@@ -791,28 +791,28 @@ def _ovh_ptr_vars(root: Path) -> list:
     return ['-var', f'mail_ptr_domain={host}']
 
 
-def _ovh_garage_nodes(root: Path) -> int:
-    """Garage nodes of the last apply, from Infra/ovh/infra-inventory.json."""
+def _ovh_garage_nodes(root: Path) -> int | None:
+    """Garage nodes of the last apply, or None before the first one."""
     import json
     inventory = root / 'Infra' / 'ovh' / 'infra-inventory.json'
     if not inventory.exists():
-        return 0
+        return None
     return len(json.loads(inventory.read_text()).get('garage_nodes') or [])
 
 
 def _infra_vars(target: str, operator_cidr: str, node_count: int | None = None) -> list:
     """`-var` arguments of a target.
 
-    On OVHcloud the Garage tier is optional. Without --node-count, the number of
-    nodes already deployed is repeated: falling back to the default of 0 would
-    plan the destruction of the Garage volumes.
+    On OVHcloud a first deployment creates 2 Garage nodes with the cluster's
+    machine. After that, without --node-count, the number of nodes already
+    deployed is repeated: another one would add machines or delete volumes.
     """
     args = ['-var', f'operator_cidr={operator_cidr}']
     if target == 'ovh':
         deployed = _ovh_garage_nodes(Path.cwd())
         if node_count is None:
-            node_count = deployed
-        if node_count < deployed:
+            node_count = 2 if deployed is None else deployed
+        if node_count < (deployed or 0):
             click.echo(f"⚠️  {deployed} Garage nodes are deployed, {node_count} requested: "
                        "OpenTofu will DELETE nodes and the data on their volumes.")
         return [*args, '-var', f'node_count={node_count}', *_ovh_ptr_vars(Path.cwd())]
@@ -831,7 +831,7 @@ def garage_infra_init(ctx, target):
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True,
               help='Prefix the operator reaches SSH from. 0.0.0.0/0 is refused (§16.7).')
-@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development) or 3 (production). Default: 2 on aws, those already deployed on ovh, where 0 means none.')
+@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development) or 3 (production). Default: 2; on ovh, those already deployed after the first apply, and 0 means none (NO BACKUP).')
 @click.pass_context
 def garage_infra_plan(ctx, target, operator_cidr, node_count):
     """tofu plan"""

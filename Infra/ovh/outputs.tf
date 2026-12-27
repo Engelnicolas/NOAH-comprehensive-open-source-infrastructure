@@ -21,7 +21,7 @@ locals {
   # `garage deploy` refuses the file, as it should.
   infra_inventory = {
     provider = "ovh"
-    egress   = local.garage_enabled ? "managed-gateway" : null
+    egress   = local.garage_enabled ? "direct" : null
 
     compute_node = {
       name       = local.compute_name

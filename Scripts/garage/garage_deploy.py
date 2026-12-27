@@ -497,6 +497,7 @@ def run_deploy(
     garage_cidr: str | None = None
     compute_node: dict | None = None
     egress: str | None = None
+    private_leg = False
 
     if from_infra:
         data = load_infra_inventory(Path(from_infra))
@@ -507,7 +508,9 @@ def run_deploy(
             raise GarageDeployError(
                 f"egress is {egress}: the Garage nodes do not go out through the "
                 "compute node, there is nothing to route. Run `garage deploy`.")
-        if compute.get("name") and egress != "direct":
+        # Reached through the compute node: it needs its leg on the Garage segment.
+        private_leg = egress != "compute-node" and bastion is not None
+        if compute.get("name") and (egress != "direct" or private_leg):
             compute_node = {
                 "name": compute["name"],
                 "address": compute.get("public_ip") or compute.get("private_ip"),
@@ -571,7 +574,7 @@ def run_deploy(
             extra_vars["garage_cidr"] = garage_cidr
         if egress:
             extra_vars["garage_egress"] = egress
-        if egress == "managed-gateway":
+        if private_leg:
             extra_vars["compute_private_ip"] = (data["compute_node"] or {}).get("private_ip")
 
         inv_path = tmp / "inventory.yml"
