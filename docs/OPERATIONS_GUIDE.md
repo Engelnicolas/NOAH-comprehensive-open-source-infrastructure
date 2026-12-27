@@ -414,7 +414,8 @@ installed. `--without-jitsi` removes it; nothing is lost, it stores nothing.
 **Organising.** Open `https://meet.<domain>/<room>` and sign in: same account as Nextcloud
 and mail, and no password to type if a session is already open. Every Authentik user may
 organise; to restrict that, bind a policy to the `jitsi` application in Authentik.
-**Guests** open the same link without an account and wait until an organiser is there.
+**Guests** open the same link without an account and wait until an organiser is there; the
+sign-in button of the waiting window is for organisers only.
 
 **Networks that block UDP** go through the relay on TCP 5349 (TLS), chosen by the browser
 on its own. To force it for a test, add `#config.webrtcIceUdpDisable=true` to the link.

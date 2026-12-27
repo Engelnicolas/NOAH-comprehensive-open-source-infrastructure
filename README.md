@@ -36,7 +36,7 @@ go near it.
 | 🧭 **One entry point** | `python3 noah.py` for everything. The domain and node IP are recorded once, then reused as defaults by every later command. |
 | 🔁 **GitOps for real** | FluxCD reconciles `gitops/` continuously. You change the platform with `git push`, not `kubectl apply`. |
 | 🔐 **Secrets never in Git** | A SOPS/Age-encrypted store is the single source of truth; secrets reach the cluster out of band. |
-| 🪪 **Single sign-on everywhere** | Authentik fronts Headlamp, Hubble, Nextcloud and Stalwart: one login, OIDC or forward-auth. |
+| 🪪 **Single sign-on everywhere** | Authentik fronts Headlamp, Hubble, Nextcloud, Stalwart and Jitsi: one login, OIDC or forward-auth. |
 | 🌐 **DNS and TLS on autopilot** | external-dns writes the Cloudflare records, cert-manager gets Let's Encrypt certificates. |
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. A compromised cluster cannot erase its backups. |
 | ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance; bare metal uses the same hand-written inventory file. |

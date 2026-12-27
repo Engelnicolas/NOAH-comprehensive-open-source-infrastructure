@@ -207,7 +207,9 @@ Checked with the real images on a workstation, the first two again on the deploy
 service: a guest cannot open a room; the main
 domain refuses a missing or forged token; a token of another room is refused; the
 organiser becomes room owner and the guest does not. On the deployed service, UDP 10000
-reaches the bridge from the Internet; no real call has been held yet.
+reaches the bridge from the Internet. In a first trial an organiser signed in through
+Authentik and a guest without an account joined from a phone, for 18 seconds; sound
+and picture were not confirmed, and no call has gone through the deployed relay.
 
 Relay, on a workstation with the bridge's UDP port unreachable: two browsers held a call,
 sound and picture, over the relay in TLS. Refused with 403: the metadata address, other
@@ -359,7 +361,7 @@ deployment of the network baseline.
   check after the first roll of `linux-aws`. It does not repair a node already booted
   on a newer series (an AMI built after the roll): the guard refuses, the newer
   `linux-image` is removed by hand, then reboot.
-- **Jitsi**: a real call, then QJ1-QJ7 and AJ1-AJ11;
+- **Jitsi**: a call with sound and picture confirmed both ways, direct then relayed, then QJ1-QJ7 and AJ1-AJ11;
   the relay from a real network that blocks UDP (AJ4); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
