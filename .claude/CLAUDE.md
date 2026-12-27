@@ -205,7 +205,7 @@ badge at the top of the README).
   `systemd-run` rollback timer survives the SSH session): check them on the next cluster.
   The table does not filter `hostPort`/`NodePort` (eBPF, before netfilter): never add a
   `NodePort` or `LoadBalancer` Service (`Tests/test_host_firewall.py` T5).
-- **Cilium host firewall** (`docs/DESIGN.md` F1-F13) is on, in **audit**. A host policy
+- **Cilium host firewall** (`docs/DESIGN.md` F1-F13) is on and **enforced**, like the baseline. A host policy
   (CCNP with `nodeSelector`) belongs in `gitops/network-policies/` only: one landing alone,
   in an earlier stage, closes everything it does not open (TF10). Anything it opens must
   also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy

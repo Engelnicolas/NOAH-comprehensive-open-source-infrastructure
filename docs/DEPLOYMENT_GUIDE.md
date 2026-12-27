@@ -223,7 +223,7 @@ forward restricted to its address.
 ### Host firewall
 
 Two layers filter what reaches the node. The **Cilium host firewall** runs on every
-target, in GitOps, once Flux has converged (currently in audit mode, see the
+target, in GitOps, once Flux has converged (see the
 [operations guide](OPERATIONS_GUIDE.md#cilium-host-policies)). The **nftables role**
 below closes the node during the bootstrap window, before Cilium exists.
 
@@ -368,7 +368,7 @@ Flux reconciles in four ordered stages, about 15 to 45 minutes in all:
 | 2 | `cert-manager-issuers` | Let's Encrypt production and staging issuers |
 | 3 | `apps` | Authentik, Headlamp, Cilium GUI forward-auth, their OIDC clients |
 | 4 | `apps-extra` | Nextcloud, plus Stalwart when opted in |
-| 5 | `network-policies` | Network baseline: default-deny and explicit allows, and the Cilium host policies (traffic to the node itself), all in audit mode (see the [operations guide](OPERATIONS_GUIDE.md#network-baseline)) |
+| 5 | `network-policies` | Network baseline: default-deny and explicit allows, and the Cilium host policies (traffic to the node itself), all enforced (see the [operations guide](OPERATIONS_GUIDE.md#network-baseline)) |
 
 Watch it with `watch kubectl get kustomization,helmrelease -A` or
 `python3 noah.py flux logs -f`.

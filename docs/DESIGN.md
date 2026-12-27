@@ -78,7 +78,7 @@ topology decision. OpenTofu writes it on apply and deletes it on destroy; while 
 ## Network baseline (N)
 
 Cilium GUI behind Authentik, and a default-deny baseline. Phases 0 to 2 and 4 are done;
-the baseline runs in **audit mode**.
+the baseline is **enforced** since 27 December 2026.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -128,7 +128,7 @@ AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
 ## Cilium host firewall (F)
 
 Host policies filter traffic **to the node itself**, in GitOps like the baseline.
-Implemented in **audit** mode; enforce is a later, separate commit. Specification:
+**Enforced** since 27 December 2026, with the baseline. Specification:
 `../Specs/cilium-host-firewall.md`.
 
 | ID | Decision | Why |
@@ -150,7 +150,9 @@ Implemented in **audit** mode; enforce is a later, separate commit. Specificatio
 **As implemented** (deviations from the specification): activated in audit **before**
 QH9 and QH1 were checked; rule 7 (80/443) and the mail host policy written although QH2
 is open (inert if `hostPort` bypasses host policies, needed if it does not); M1 uses
-mailing lists rather than aliases.
+mailing lists rather than aliases. **F8**: pods and node were enforced by the same commit,
+since `policyAuditMode` is global; one failure at a time was kept by a rehearsal on the
+live node, pods first, then the host, with a timer going back to audit.
 
 **Coexistence rule** (with the nftables table `inet noah_host`): a flow passes only if
 both layers accept it, so everything the Cilium host policy opens must also be opened by
@@ -217,8 +219,8 @@ sound and picture, over the relay in TLS. Refused with 403: the metadata address
 pods, a Service address, loopback and the node's public address. Refused too: no
 credentials, wrong ones, expired ones.
 
-**Until the baseline is in enforce**, any pod could reach `jitsi-auth` with a forged
-identity header and sign in to a meeting: do not enable Jitsi for a client before phase 3.
+**While the baseline is in audit**, any pod can reach `jitsi-auth` with a forged identity
+header and sign in to a meeting: do not enable Jitsi for a client in that mode.
 
 ---
 
@@ -262,7 +264,7 @@ field trials.
 | T1-T5 (host) | nftables rules: default deny, 22/6443 from the operator only, mail ports only with Stalwart, rollback armed before loading, no `NodePort`/`LoadBalancer` | `Tests/test_host_firewall.py` |
 | T6-T7 (host) | Preflight checks on simulated output; pod range read from the HelmRelease | `Tests/test_preflight.py` |
 | Jitsi | Token bound to one room, no identity no token, guests cannot open rooms, no third party, no persistence | `Tests/test_jitsi.py` |
-| Baseline invariants | Default-deny not inert, pod ports, 2525 relay senders, IMDS and Garage ports never allowed, audit mode committed | `Tests/test_network_policies.py` |
+| Baseline invariants | Default-deny not inert, pod ports, 2525 relay senders, IMDS and Garage ports never allowed, enforcement committed | `Tests/test_network_policies.py` |
 
 T1-T7 exist twice, in two numbering spaces: the file that cites them tells which.
 
@@ -339,17 +341,17 @@ deployment of the network baseline.
 
 ## Open items
 
-- **Baseline**: phase 3 (enforce, `policyAuditMode: false`) after a 24-48 h audit, then
-  phase 5 (`toFQDNs`).
+- **Baseline**: phase 3 (enforce) done on 27 December 2026 on OVHcloud, after a 10-minute
+  recording under provoked traffic instead of the planned 24-48 h: certificate renewal, an
+  interactive sign-in and a Jitsi call were not in it. Next: phase 5 (`toFQDNs`).
 - **Cilium host firewall**, observed in audit on AWS on 6 December 2026: **QH9** no,
   `default-deny-all` does not select the host (the host endpoint is `audit-ingress`, not
   `audit-both`); **QH1** yes, the global audit mode covers it; **QH3** no, Garage NAT
   traffic produced no verdict and still reaches the Internet; **QH5** pods reach 6443 as
   cluster identities, allowed at L4; **QH13** kubelet probes produced no audit verdict.
   The only audited flows were Envoy's, fixed by deviation 9. Still open: QH2, QH4,
-  QH6-QH8, QH10-QH12 (`../Specs/cilium-host-firewall.md` §9). Enforce (F8) comes after
-  baseline phase 3, console open, with an outside HTTP probe measuring the agent
-  restart (QH11).
+  QH6-QH8 (DHCP renewal under enforcement included), QH10-QH12
+  (`../Specs/cilium-host-firewall.md` §9).
 - **Mail**: QM1 (aliases on OIDC accounts), QM2 (spam filter on role addresses), then
   acceptance AM1-AM5 once outbound port 25 and the PTR are in place.
 - **Host firewall hypotheses**: **Q3** pods reach the host via `cilium_host`,

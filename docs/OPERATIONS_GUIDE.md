@@ -456,8 +456,8 @@ sign-in button of the waiting window is for organisers only.
 on its own. To force it for a test, add `#config.webrtcIceUdpDisable=true` to the link.
 
 Limits: a network that lets out port 443 only cannot join, no recording, and a restart of
-the node ends the meetings in progress. Do not enable it for a client while the network
-baseline is in audit (`docs/DESIGN.md`, section J).
+the node ends the meetings in progress. Do not enable it for a client if the network
+baseline was put back in audit (`docs/DESIGN.md`, section J).
 
 After `secrets rotate --service jitsi` and `secrets apply`, delete the pods of the `jitsi`
 namespace: they read the Secret at startup.
@@ -477,11 +477,12 @@ The same policies give Hubble its layer-7 view of DNS: DNS flows appear in the C
 HTTP flows are seen at L4 only: no HTTP rule remains while the host firewall is on
 (`docs/DESIGN.md` deviation 9).
 
-### Audit first, enforce later
+### Enforcement, and going back to audit
 
-The baseline ships in **audit mode** (`policyAuditMode: true` in
-`gitops/infrastructure/cilium/helmrelease.yaml`): verdicts are logged, nothing is
-dropped. Let it run 24 to 48 hours under real use (SSO login, certificate renewal, a
+The baseline ships **enforced** (`policyAuditMode: false` in
+`gitops/infrastructure/cilium/helmrelease.yaml`): what no policy allows is dropped. To
+observe a new application first, go back to audit (`policyAuditMode: true`: verdicts are
+logged, nothing is dropped), let it run 24 to 48 hours under real use (SSO login, certificate renewal, a
 Flux reconciliation, a Nextcloud upload), then look at what enforcement would drop:
 
 ```bash
@@ -493,8 +494,16 @@ means an inert policy, not a complete one. From a throwaway pod,
 `curl https://example.com` must show up as an `AUDIT` verdict.
 
 Every legitimate flow reported there needs an allow in `gitops/network-policies/`
-before going further. To enforce, set `policyAuditMode: false` in the HelmRelease and
-push. Then confirm nothing legitimate is dropped:
+before going further. To change mode, commit the value and push, then restart the agents
+once Flux has applied it, since they read it at startup only. Keep the provider console
+open: the same setting covers the node, SSH included.
+
+```bash
+kubectl -n kube-system rollout restart ds/cilium
+kubectl -n kube-system rollout status ds/cilium
+```
+
+Then confirm nothing legitimate is dropped:
 
 ```bash
 kubectl -n kube-system exec ds/cilium -- hubble observe --verdict DROPPED -f
@@ -509,7 +518,7 @@ kubectl -n kube-system exec ds/cilium -- hubble observe --verdict DROPPED -f
 From least to most drastic:
 
 ```bash
-git revert <commit that set policyAuditMode: false>     # back to audit
+git revert <commit that set policyAuditMode: false>     # back to audit, then restart the agents
 flux suspend kustomization network-policies              # freeze the current state
 flux delete kustomization network-policies               # prune every policy
 ```
@@ -587,8 +596,7 @@ The role rests on two facts not yet observed on a live cluster
 ### Cilium host policies
 
 On every target, Cilium also filters what reaches the node (`hostFirewall`, decisions F1
-to F13 in `docs/DESIGN.md`), **in audit mode** like the rest of the baseline: verdicts
-are logged, nothing is dropped yet.
+to F13 in `docs/DESIGN.md`), **enforced** like the rest of the baseline.
 
 | File | What it opens to the node |
 |---|---|

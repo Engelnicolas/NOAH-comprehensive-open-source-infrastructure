@@ -366,8 +366,8 @@ class TestHostFirewall:
                 for tp in rule.get('toPorts', []):
                     assert 'http' not in tp.get('rules', {}), policy['metadata']['name']
 
-    def test_tf6_audit_mode_still_committed(self, helmrelease):
-        assert helmrelease['spec']['values']['policyAuditMode'] is True
+    def test_tf6_enforcement_is_committed(self, helmrelease):
+        assert helmrelease['spec']['values']['policyAuditMode'] is False
 
     def test_tf7_mail_ports_only_in_the_stalwart_host_policy(self):
         mail = {'25', '465', '587', '143', '993'}

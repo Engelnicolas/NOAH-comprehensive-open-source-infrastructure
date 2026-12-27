@@ -59,12 +59,13 @@ spec:
     # L7 proxy (Envoy): required for HTTP visibility and enforcement. Chart
     # default is true; explicit so the intent is readable.
     l7Proxy: true
-    # AUDIT MODE: policy verdicts are logged (hubble observe --verdict AUDIT),
-    # never enforced. Switching to enforce is a commit that sets this to false,
-    # only after the audit window shows no legitimate flow would be dropped.
+    # ENFORCED: what no policy allows is dropped, for pods and for the node
+    # itself (hubble observe --verdict DROPPED). `true` goes back to audit
+    # (logged, never dropped). The agents read it at startup only: after a
+    # change on a live cluster, restart them (OPERATIONS_GUIDE, Network baseline).
     # Never flip it with `cilium config`: this HelmRelease owns cilium-config
     # and would silently restore the committed value within its interval.
-    policyAuditMode: true
+    policyAuditMode: false
     # Host firewall (DESIGN.md F1-F13): host policies (CCNP with nodeSelector)
     # filter traffic TO the node itself. Policies live in gitops/network-policies/
     # (host.yaml, and stalwart/ when mail is enabled) — never anywhere else, or a
