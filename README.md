@@ -46,7 +46,7 @@ go near it.
 ## How it works
 
 <p align="center">
-  <img src="docs/images/how-it-works.svg" alt="The operator workstation runs the NOAH CLI: OpenTofu creates the machines, Ansible installs K3s, Cilium and Flux on the compute node and reaches the Garage nodes through it. The workstation pushes the manifests to GitHub and Flux pulls them into the cluster. external-dns and cert-manager handle Cloudflare DNS and Let's Encrypt. Users reach the cluster over HTTPS and the mail ports. The cluster stores its objects in Garage, in a private subnet." width="100%">
+  <img src="docs/images/how-it-works.svg" alt="The operator workstation runs the NOAH CLI: OpenTofu creates the machines, Ansible installs K3s, Cilium and Flux on the compute node and reaches the Garage nodes through it. The workstation pushes the manifests to GitHub and Flux pulls them into the cluster. external-dns and cert-manager handle Cloudflare DNS and Let's Encrypt. Users reach the cluster over HTTPS, the mail ports and, when Jitsi Meet is enabled, the video ports. The cluster stores its objects in Garage, in a private subnet." width="100%">
 </p>
 
 The **workstation** is the only place that holds every key. It creates the machines with
