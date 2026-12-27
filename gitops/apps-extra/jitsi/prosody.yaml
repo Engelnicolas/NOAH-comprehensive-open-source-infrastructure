@@ -90,24 +90,22 @@ spec:
             - name: http
               containerPort: 5280
               protocol: TCP
+          # exec, not httpGet: Prosody answers /health to localhost only.
           startupProbe:
-            httpGet:
-              path: /health
-              port: 5280
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
             periodSeconds: 5
             timeoutSeconds: 5
             failureThreshold: 60
           readinessProbe:
-            httpGet:
-              path: /health
-              port: 5280
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
-            httpGet:
-              path: /health
-              port: 5280
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 4

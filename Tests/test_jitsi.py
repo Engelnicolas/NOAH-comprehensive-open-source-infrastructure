@@ -112,6 +112,12 @@ class TestManifests:
             for rule in policy["spec"].get("egress", []):
                 assert "toEntities" not in rule, policy["metadata"]["name"]
 
+    def test_prosody_health_is_asked_from_inside(self):
+        """Prosody answers /health with 403 to anything but localhost."""
+        container = deployments()["prosody"]["containers"][0]
+        for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+            assert "exec" in container[probe], probe
+
     def test_nothing_is_persisted(self):
         kinds = {d["kind"] for f in JITSI.glob("*.yaml") for d in docs(f.name)}
         assert not kinds & {"PersistentVolumeClaim", "StatefulSet", "Secret"}
