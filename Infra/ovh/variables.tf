@@ -56,6 +56,12 @@ variable "mail_enabled" {
   default     = true
 }
 
+variable "mail_ptr_domain" {
+  description = "Reverse DNS name of the public address, e.g. mail.example.com. Supplied by `noah garage infra` once its A record resolves to the instance; empty leaves the reverse DNS untouched."
+  type        = string
+  default     = ""
+}
+
 variable "region" {
   description = "Public Cloud region. GRA11 (Gravelines), a French region (G17). A new project may have a quota too small for 8 vCPU elsewhere."
   type        = string

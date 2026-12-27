@@ -63,3 +63,16 @@ resource "ovh_cloud_instance" "compute" {
     }
   }
 }
+
+# Reverse DNS of the mail server. OVHcloud refuses it until the forward A
+# record resolves to this address, and external-dns publishes that record from
+# the cluster: `noah garage infra` therefore passes mail_ptr_domain only once
+# the record is right. The API returns the name with its trailing dot; without
+# it here, every apply would replace the resource.
+resource "ovh_ip_reverse" "mail" {
+  count = var.mail_enabled && var.mail_ptr_domain != "" ? 1 : 0
+
+  ip         = "${local.compute_public_ip}/32"
+  ip_reverse = local.compute_public_ip
+  reverse    = "${trimsuffix(var.mail_ptr_domain, ".")}."
+}

@@ -737,6 +737,43 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
     return subprocess.run(cmd, cwd=infra_dir, env=env).returncode
 
 
+def _ovh_ptr_vars(root: Path) -> list:
+    """`-var mail_ptr_domain` once mail.<domain> resolves to the instance.
+
+    OVHcloud refuses a reverse DNS whose A record does not match, and
+    external-dns publishes that record from the cluster: the first apply comes
+    too early, one run after the bootstrap sets it.
+    """
+    import json
+    import socket
+
+    from Scripts.security.canonical_store import get_canonical_store
+
+    inventory = root / 'Infra' / 'ovh' / 'infra-inventory.json'
+    if (not inventory.exists() or os.environ.get('TF_VAR_mail_ptr_domain')
+            or os.environ.get('TF_VAR_mail_enabled', 'true').lower() == 'false'):
+        return []
+    address = json.loads(inventory.read_text())['compute_node']['public_ip']
+    domain = get_canonical_store(root).get_cluster_domain()
+    if not domain:
+        return []
+    host = f'mail.{domain}'
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, None, socket.AF_INET)}
+    except socket.gaierror as exc:
+        # A DNS outage is not a missing record: going on would remove a
+        # reverse DNS already in place.
+        if exc.errno not in (socket.EAI_NONAME, getattr(socket, 'EAI_NODATA', None)):
+            raise click.ClickException(f"Cannot resolve {host}: {exc}. Try again.") from exc
+        found = set()
+    if found != {address}:
+        click.echo(f"ℹ️  Reverse DNS not set: {host} resolves to "
+                   f"{', '.join(sorted(found)) or 'nothing'}, not {address}. Run the same "
+                   "`garage infra apply` again once external-dns has published it.")
+        return []
+    return ['-var', f'mail_ptr_domain={host}']
+
+
 def _infra_vars(target: str, operator_cidr: str, node_count: int | None = None) -> list:
     """`-var` arguments of a target. Infra/ovh/ has no Garage tier, hence no
     node_count: OpenTofu refuses a variable the configuration does not declare."""
@@ -744,7 +781,7 @@ def _infra_vars(target: str, operator_cidr: str, node_count: int | None = None) 
     if target == 'ovh':
         if node_count is not None:
             raise click.UsageError("--node-count: Infra/ovh/ creates no Garage node yet.")
-        return args
+        return [*args, *_ovh_ptr_vars(Path.cwd())]
     return [*args, '-var', f'node_count={2 if node_count is None else node_count}']
 
 

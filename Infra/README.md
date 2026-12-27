@@ -264,7 +264,13 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 - **`power stopped` shelves the instance** (E6): one that is only shut off bills
   in full. The disk moves to a snapshot, which is billed. Not tried yet.
 - **`destroy` deletes every SSH key named `noah-compute`** in the project.
-- Check the output `default_egress_rules` before counting on outbound mail.
+- **Reverse DNS**: `mail.<domain>` is set by the first `apply` run after its A
+  record resolves to the instance (OVHcloud refuses it earlier).
+- **Have OVHcloud support lift the port 25 restriction BEFORE the first apply**,
+  even without mail: while a project carries it, the API refuses every security
+  group change (`SMTPPort25Restricted`, 403, seen on 27 December 2026).
+- **`destroy` releases the public address for good**; `power stopped` keeps it.
+- `operator_cidr` is IPv4 only, like the host firewall.
 
 ---
 

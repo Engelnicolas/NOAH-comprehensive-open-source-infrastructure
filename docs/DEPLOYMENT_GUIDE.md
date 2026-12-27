@@ -245,6 +245,9 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
 
 ### OVHcloud Public Cloud instance
 
+0. **Ask OVHcloud support to lift the outbound port 25 restriction of the project.** While
+   it is in place, the API refuses to create a security group and step 1 stops with
+   `SMTPPort25Restricted`.
 1. **Create the instance** with OpenTofu, in an existing Public Cloud project (billed by
    OVHcloud; credentials and details in
    [`Infra/README.md`](../Infra/README.md#using-infraovh)):
@@ -465,9 +468,11 @@ Delivering real mail needs three things no manifest can do:
 
 **Outside AWS** the same three needs apply, through other channels:
 
-- **OVHcloud instance**: whether outbound TCP 25 is open by default and whether the
-  reverse DNS can be set without a ticket are *unverified*; do not count on sending mail
-  until a first installation has checked them.
+- **OVHcloud instance**: outbound TCP 25 is blocked by default on Public Cloud; ask
+  OVHcloud support to lift it. The reverse DNS `mail.<domain>` is automatic: once
+  external-dns has published the A record, run the same
+  `garage infra apply --target ovh` again. Before that, the command says why it waits.
+  The address is released by `destroy`: the next instance needs both steps again.
 - **Physical machine**: ask the network operator for the reverse DNS and outbound port 25.
   Many non-business connections block it with no recourse; Stalwart is then limited to
   receiving mail and to in-cluster notifications.

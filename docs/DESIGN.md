@@ -277,10 +277,12 @@ deployment of the network baseline.
 - **OVHcloud facts** to check on a first instance: address on the interface (Q1), project
   security group (Q2: `default` is open inbound and leaves out TCP 25, 465 and 587 outbound,
   read through the API on 27 December 2026; the default egress rules of a **new** group are
-  still to be read, output `default_egress_rules`), outbound port 25 and reverse DNS (Q4), metadata service content
+  still to be read, output `default_egress_rules`), outbound port 25 (blocked by default according to
+  OVHcloud, lifted by its support; until then the project refuses any security group
+  change, `SMTPPort25Restricted`, seen on 27 December 2026) and the automatic reverse DNS of `Infra/ovh/` (Q4), metadata service content
   (Q5), local disk size (Q6), default `ubuntu` user with passwordless sudo (Q7),
-  the full `apply` / `power` / `destroy` cycle of `Infra/ovh/` (V18) and whether the public
-  address survives shelving.
+  the full `apply` / `power` / `destroy` cycle of `Infra/ovh/` (V18) and that the public
+  address survives shelving, as OVHcloud documents.
 - **Ubuntu 26.04 (H9), never deployed.** The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
   removed v1; Cilium below 1.21 on kernel 7.0; the apt package list of `common`
