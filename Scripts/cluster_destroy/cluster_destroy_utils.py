@@ -31,6 +31,7 @@ import click
 import yaml
 
 from Scripts.cluster_destroy.kubectl_utils import cleanup_kubectl_cache
+from Scripts.security.canonical_store import get_canonical_store
 
 
 def _run_destroy_playbook(config, extra_vars: dict) -> int:
@@ -84,12 +85,16 @@ def destroy_cluster(ctx, name, force, keep_secrets, get_security_config):
     click.echo("[VERBOSE] Running Ansible playbook: cluster-destroy.yml")
 
     # Clean up secrets and certificates unless specified otherwise
-    _run_destroy_playbook(ctx.obj['config'], {
+    rc = _run_destroy_playbook(ctx.obj['config'], {
         'cluster_name': name,
         'cleanup_secrets': not keep_secrets,
         'cleanup_certificates': not keep_secrets,
         'security_config': security_config,
     })
+    if rc == 0:
+        store = get_canonical_store(Path.cwd())
+        if store.is_cluster_deployed():
+            store.set_cluster_deployed(False)
 
     if not keep_secrets:
         click.echo("[VERBOSE] Cleaning up local secrets and certificates...")

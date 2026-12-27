@@ -341,7 +341,7 @@ class TestSetupGitopsInPlace:
     records the node IP in the canonical store, then SOPS-encrypts. SOPS, the
     canonical store and secret generation are mocked."""
 
-    def _run(self, project_root, node_public_ip=None, **choices):
+    def _run(self, project_root, node_public_ip=None, deployed=False, **choices):
         from Scripts.gitops import gitops_init
 
         hr_dir = project_root / "gitops" / "infrastructure" / "traefik"
@@ -365,11 +365,11 @@ class TestSetupGitopsInPlace:
             "---\nkind: Kustomization\nresources:\n  - host.yaml\n  - nextcloud\n  - stalwart\n"
         )
 
-        self.messages = []
         store = MagicMock()
         store.get_cluster_domain.return_value = None
         store.get_node_public_ip.return_value = None
         store.get_garage_endpoint.return_value = {}
+        store.is_cluster_deployed.return_value = deployed
 
         with patch.object(gitops_init, "_get_or_generate_secrets",
                           return_value=dict(FAKE_SECRETS)), \
@@ -379,7 +379,7 @@ class TestSetupGitopsInPlace:
             gitops_init.setup_gitops(
                 domain=DOMAIN,
                 project_root=project_root,
-                print_status=lambda message, *a: self.messages.append(message),
+                print_status=_noop_print_status,
                 node_public_ip=node_public_ip,
                 **choices,
             )
@@ -405,11 +405,25 @@ class TestSetupGitopsInPlace:
             (project_root / "gitops/network-policies/kustomization.yaml").read_text())["resources"]
         assert policies == ["host.yaml", *expected]
 
-    @pytest.mark.parametrize("choices, warned", (
-        ({}, 0), ({"profile": "full"}, 0), ({"profile": "minimal"}, 2)))
-    def test_leaving_out_an_application_with_data_warns(self, project_root, choices, warned):
-        self._run(project_root, **choices)
-        assert sum("DELETES its data" in m for m in self.messages) == warned
+    @pytest.mark.parametrize("choices, named", (
+        ({"profile": "minimal"}, "Nextcloud and Stalwart"),
+        ({"with_nextcloud": False}, "Nextcloud"),
+        ({"profile": "full", "with_stalwart": False}, "Stalwart"),
+    ))
+    def test_deployed_cluster_keeps_the_applications_with_data(self, project_root, choices, named):
+        with pytest.raises(RuntimeError, match=f"^{named} cannot be left out"):
+            self._run(project_root, deployed=True, **choices)
+        # Refused before anything is written, Jitsi included.
+        assert self._apps_extra_resources(project_root) == ["anchor.yaml", "nextcloud", "stalwart"]
+
+    @pytest.mark.parametrize("choices, expected", (
+        ({}, ["nextcloud", "stalwart"]),
+        ({"profile": "full"}, ["nextcloud", "stalwart", "jitsi"]),
+        ({"with_jitsi": False}, ["nextcloud", "stalwart"]),
+    ))
+    def test_deployed_cluster_accepts_the_rest(self, project_root, choices, expected):
+        self._run(project_root, deployed=True, **choices)
+        assert self._apps_extra_resources(project_root) == ["anchor.yaml", *expected]
 
     def test_leaves_domain_placeholder_for_flux(self, project_root):
         hr, _ = self._run(project_root)
@@ -653,6 +667,50 @@ class TestAppsExtraWiring:
             REPO_ROOT / 'clusters/production/apps-extra.yaml'
         )['spec']['postBuild']['substituteFrom']
         assert 'stalwart-dns-vars' in [s['name'] for s in substitute_from]
+
+
+# ---------------------------------------------------------------------------
+# D20: the lock on Nextcloud and Stalwart opens again only after a destroy
+# ---------------------------------------------------------------------------
+
+class TestDeployedMark:
+    """The store is always a mock: the real one belongs to the operator."""
+
+    @pytest.fixture
+    def store(self):
+        store = MagicMock()
+        store.is_cluster_deployed.return_value = True
+        store.data = {}
+        return store
+
+    @pytest.mark.parametrize("subcommand, rc, cleared", (
+        ("destroy", 0, True), ("destroy", 1, False), ("apply", 0, False)))
+    def test_tofu_destroy_clears_it(self, tmp_path, monkeypatch, store, subcommand, rc, cleared):
+        import noah
+        (tmp_path / "Infra/ovh").mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        with patch("Scripts.garage.admin_store.require_admin_identity"), \
+             patch("Scripts.garage.admin_store.get_admin_store"), \
+             patch("Scripts.garage.admin_store.tofu_environment",
+                   return_value={"TF_VAR_state_passphrase": "x"}), \
+             patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
+             patch.object(noah.subprocess, "run", return_value=MagicMock(returncode=rc)):
+            assert noah._tofu([subcommand], "ovh") == rc
+        assert store.set_cluster_deployed.call_args_list == ([((False,),)] if cleared else [])
+
+    @pytest.mark.parametrize("rc, cleared", ((0, True), (2, False)))
+    def test_cluster_destroy_clears_it(self, store, rc, cleared):
+        from Scripts.cluster_destroy import cluster_destroy_utils as destroy
+        with patch.object(destroy, "_run_destroy_playbook", return_value=rc), \
+             patch.object(destroy, "get_canonical_store", return_value=store), \
+             patch.object(destroy, "cleanup_kubectl_cache"):
+            destroy.destroy_cluster(MagicMock(), "noah", True, True, dict)
+        assert store.set_cluster_deployed.called is cleared
+
+    def test_bootstrap_sets_it_only_on_success(self):
+        source = (REPO_ROOT / "Scripts/cluster_create/bootstrap_utils.py").read_text()
+        (before, _) = source.split("store.set_cluster_deployed(True)")
+        assert before.rstrip().splitlines()[-2].strip() == "if rc == 0:"
 
 
 # ---------------------------------------------------------------------------

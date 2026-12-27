@@ -735,7 +735,13 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
             "the whole topology to disk in the clear (G14)."
         )
     cmd = ['tofu', *subcommand, *(extra_args or [])]
-    return subprocess.run(cmd, cwd=infra_dir, env=env).returncode
+    rc = subprocess.run(cmd, cwd=infra_dir, env=env).returncode
+    if rc == 0 and subcommand == ['destroy']:
+        from Scripts.security.canonical_store import get_canonical_store
+        store = get_canonical_store(root)
+        if store.is_cluster_deployed():
+            store.set_cluster_deployed(False)
+    return rc
 
 
 def _public_ipv4(host: str) -> set:
@@ -1221,7 +1227,8 @@ def reset(force):
 @click.option('--profile', type=click.Choice(['minimal', 'full']), default=None,
               help='minimal: network and identity only. full: Nextcloud, Stalwart '
                    '(mail) and Jitsi (video) too. The --with/--without options below '
-                   'adjust it. Without either, the current choice is kept.')
+                   'adjust it. Without either, the current choice is kept. Once the '
+                   'cluster is deployed, Nextcloud and Stalwart cannot be left out.')
 @click.option('--with-nextcloud/--without-nextcloud', 'with_nextcloud', default=None,
               help='Deploy Nextcloud (files).')
 @click.option('--with-stalwart/--without-stalwart', 'with_stalwart', default=None,

@@ -813,15 +813,24 @@ def setup_gitops(
     # Toggle the opt-in apps before touching any *.enc.yaml, so a broken
     # gitops/ tree fails here rather than inside the plaintext window below.
     choices = {"nextcloud": with_nextcloud, "stalwart": with_stalwart, "jitsi": with_jitsi}
+    if profile:
+        choices = {app: app in PROFILES[profile] if enabled is None else enabled
+                   for app, enabled in choices.items()}
+    # Flux would delete the namespace of an application left out, data included.
+    removed = [app.capitalize() for app in _STATEFUL_APPS
+               if choices[app] is False and app_enabled(gitops_dir, app)]
+    if removed:
+        from Scripts.security.canonical_store import get_canonical_store
+        if get_canonical_store(project_root).is_cluster_deployed():
+            raise RuntimeError(
+                f"{' and '.join(removed)} cannot be left out: the cluster is deployed, and "
+                "this would delete the data. Nothing was changed. The choice is made before "
+                "`cluster bootstrap`; it opens again after `cluster destroy` or "
+                "`garage infra destroy`."
+            )
     for app, enabled in choices.items():
-        if enabled is None and profile:
-            enabled = app in PROFILES[profile]
-        if enabled is None:
-            continue
-        if app in _STATEFUL_APPS and not enabled and app_enabled(gitops_dir, app):
-            print_status(f"[WARN] {app.capitalize()} is left out: on a cluster that already "
-                         "runs it, pushing this change DELETES its data", "WARN")
-        _set_app_enabled(gitops_dir, app, enabled, print_status)
+        if enabled is not None:
+            _set_app_enabled(gitops_dir, app, enabled, print_status)
     if with_backups is not False:
         from Scripts.security.canonical_store import get_canonical_store
         garage_known = bool(get_canonical_store(project_root).get_garage_endpoint())

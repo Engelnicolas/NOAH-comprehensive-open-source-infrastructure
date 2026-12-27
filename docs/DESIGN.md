@@ -251,7 +251,7 @@ From `../Specs/carte-etat-noah.md`, which remains the reference.
 | **D10** | Self-hosted DNS (PowerDNS, RFC 2136): deferred, Cloudflare kept |
 | **D13** | Production: three Garage nodes, replication factor 3 |
 | **D19** | GitHub kept; a Git mirror in Garage instead of a self-hosted forge (deferred) |
-| **D20** | *27 December 2026, decided here.* Network and identity are mandatory; Nextcloud, Stalwart and Jitsi are optional. `setup gitops --profile minimal` lists none, `full` lists all three, `--with/--without` adjust. Without an option the current choice is **kept** (Stalwart used to come back at each run): an omission must neither add nor prune an application. `apps-extra` always lists `anchor.yaml`, because kustomize refuses an empty list. Built with kustomize, not yet deployed in the minimal profile |
+| **D20** | *27 December 2026, decided here.* Network and identity are mandatory; Nextcloud, Stalwart and Jitsi are optional. `setup gitops --profile minimal` lists none, `full` lists all three, `--with/--without` adjust. Without an option the current choice is **kept** (Stalwart used to come back at each run): an omission must neither add nor prune an application. Between `cluster bootstrap` and a destroy (`cluster.deployed` in the canonical store), leaving out Nextcloud or Stalwart is **refused**: Flux would delete their data, and the machine's mail ports would no longer match. Jitsi, which stores nothing, can still be left out. `apps-extra` always lists `anchor.yaml`, because kustomize refuses an empty list. Built with kustomize, not yet deployed in the minimal profile |
 
 ---
 

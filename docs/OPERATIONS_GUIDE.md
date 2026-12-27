@@ -80,9 +80,10 @@ external-dns → cert-manager → cilium → traefik
 Nextcloud, Stalwart and Jitsi are optional: `setup gitops --profile minimal|full`, adjusted
 by `--with-<app>` / `--without-<app>`, lists them in `gitops/apps-extra/kustomization.yaml`
 (see [Choose a profile](DEPLOYMENT_GUIDE.md#choose-a-profile)). To add one to a running
-cluster: `setup gitops --with-<app>`, `secrets apply`, then push. Because `apps-extra` reconciles with `prune: true`,
-**leaving one out deletes its namespace and everything in it**. Its manifests and its
-entries in the canonical secrets store are untouched either way.
+cluster: `setup gitops --with-<app>`, `secrets apply`, then push. Once the cluster is
+deployed, `setup gitops` refuses to leave out Nextcloud or Stalwart. **Do not remove their
+entry by hand either**: `apps-extra` reconciles with `prune: true`, so Flux would delete the
+namespace and everything in it.
 
 ---
 

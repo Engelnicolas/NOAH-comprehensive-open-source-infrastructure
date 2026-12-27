@@ -560,6 +560,16 @@ class CanonicalSecretsStore:
         self.data["updated_at"] = datetime.now(timezone.utc).isoformat()
         return self.save()
 
+    def is_cluster_deployed(self) -> bool:
+        """Between a successful `cluster bootstrap` and a destroy: `setup gitops`
+        then refuses to leave out an application that holds data (DESIGN.md D20)."""
+        return bool(self.data.get("cluster", {}).get("deployed"))
+
+    def set_cluster_deployed(self, deployed: bool) -> bool:
+        self.data.setdefault("cluster", {})["deployed"] = deployed
+        self.data["updated_at"] = datetime.now(UTC).isoformat()
+        return self.save()
+
     def get_garage_endpoint(self) -> dict:
         """Garage nodes and their TLS certificates, or {} before `garage provision`."""
         return self.data.get("cluster", {}).get("garage_endpoint") or {}

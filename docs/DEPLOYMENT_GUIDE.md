@@ -112,8 +112,10 @@ Adjust either one with `--with-<app>` or `--without-<app>`: `--profile minimal
 | Jitsi | closed by default; `export TF_VAR_meet_enabled=true` when deployed |
 
 - The choice is kept: a later `setup gitops` without these options changes nothing.
-- **Leaving out an application that already runs deletes its data** once pushed: Flux
-  removes its namespace. Take a backup first.
+- **Nextcloud and Stalwart cannot be left out once the cluster is deployed**: `setup gitops`
+  refuses, because Flux would delete their data. The choice opens again after
+  `cluster destroy` or `garage infra destroy`. A machine deleted from the provider's console
+  still counts as deployed: run `cluster destroy` to clear it.
 - Without Stalwart, Authentik and Nextcloud send no email (password recovery,
   notifications) until another SMTP server is set.
 
@@ -462,15 +464,15 @@ email is `akadmin@your-domain.com`.
 
 ## Mail prerequisites (Stalwart)
 
-Stalwart is part of the `full` profile. To leave it out, then push:
+Stalwart is part of the `full` profile. To leave it out, **before the cluster is deployed**:
 
 ```bash
 python3 noah.py setup gitops --domain your-domain.com --without-stalwart
 git add gitops/ && git commit -m 'chore: leave Stalwart mail out' && git push
 ```
 
-Flux then prunes the namespace, mailboxes included. The manifests and secrets stay in
-place, and the choice is kept until `--with-stalwart` or `--profile full`. Without Stalwart, also set
+The manifests and secrets stay in place, and the choice is kept until `--with-stalwart` or
+`--profile full`. Without Stalwart, also set
 `TF_VAR_mail_enabled=false` so the mail ports stay closed.
 
 Delivering real mail needs three things no manifest can do:

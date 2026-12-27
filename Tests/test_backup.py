@@ -157,6 +157,7 @@ class TestToggle:
             (root / "gitops" / name / "kustomization.yaml").write_text("resources:\n  - nextcloud\n  - stalwart\n")
         store = MagicMock()
         store.get_garage_endpoint.return_value = endpoint
+        store.is_cluster_deployed.return_value = False
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
              patch.object(gitops_init, "_get_or_generate_secrets", return_value={}), \
              patch.object(gitops_init, "_age_public_key", return_value="age1"):

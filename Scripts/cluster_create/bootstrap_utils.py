@@ -801,6 +801,7 @@ def run_bootstrap(
         rc = _run_ansible_with_progress(cmd, cwd=ansible_dir, env=env)
         if rc == 0:
             _encrypt_kubeconfig(ansible_dir.parent, age_key_file)
+            store.set_cluster_deployed(True)
         return rc
 
 
