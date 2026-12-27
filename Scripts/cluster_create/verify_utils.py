@@ -35,6 +35,7 @@ import socket
 import ssl
 import subprocess
 import time
+from pathlib import Path
 
 import click  # type: ignore
 
@@ -280,7 +281,10 @@ def _check_urls(domain: str, timeout: int = 10) -> list[Row]:
     connect_ips = _node_internal_ips()
     connect_ips.append("127.0.0.1")
     rows: list[Row] = []
-    for sub in _SERVICE_SUBDOMAINS:
+    from Scripts.gitops.gitops_init import app_enabled
+    gitops_dir = Path(__file__).resolve().parents[2] / "gitops"
+    subdomains = _SERVICE_SUBDOMAINS + (("meet",) if app_enabled(gitops_dir, "jitsi") else ())
+    for sub in subdomains:
         host = f"{sub}.{domain}"
         candidates = list(connect_ips)
         # Run from an operator workstation, the node-local addresses above are

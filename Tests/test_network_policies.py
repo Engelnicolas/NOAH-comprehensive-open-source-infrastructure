@@ -19,6 +19,9 @@ BASELINE = REPO_ROOT / 'gitops/network-policies'
 STALWART = REPO_ROOT / 'gitops/apps-extra/stalwart/networkpolicy.yaml'
 # Host policy for the mail ports: listed only when Stalwart is enabled (F10).
 STALWART_HOST = BASELINE / 'stalwart/host-policy.yaml'
+# Jitsi is opt-in (J3): checked here whether listed or not.
+JITSI = REPO_ROOT / 'gitops/apps-extra/jitsi/networkpolicy.yaml'
+JITSI_HOST = BASELINE / 'jitsi/host-policy.yaml'
 POLICY_KINDS = {'CiliumNetworkPolicy', 'CiliumClusterwideNetworkPolicy'}
 # The only variables a policy may use: those the flux-bootstrap role seeds into
 # cluster-vars, which Flux substitutes into this Kustomization.
@@ -32,6 +35,8 @@ SERVICE_PORT_TRAPS = {
     ('k8s-app', 'hubble-ui'): '8081',
     ('app', 'cilium-auth-proxy'): '8080',
     ('app', 'stalwart'): '8080',
+    ('app', 'web'): '8000',
+    ('app', 'jitsi-auth'): '8081',
 }
 
 
@@ -46,7 +51,7 @@ def _baseline_files():
 
 def _policy_files():
     files = [f for f in _baseline_files() if f.suffix == '.yaml']
-    return files + [STALWART, STALWART_HOST]
+    return files + [STALWART, STALWART_HOST, JITSI, JITSI_HOST]
 
 
 def _all_policies():
@@ -297,7 +302,7 @@ class TestHostFirewall:
 
     def test_tf2_host_policies_select_nodes_not_endpoints(self):
         names = {d['metadata']['name'] for d in _host_policies()}
-        assert names == {'host-ingress', 'host-ingress-mail'}
+        assert names == {'host-ingress', 'host-ingress-mail', 'host-ingress-meet'}
         for doc in _host_policies():
             assert doc['kind'] == 'CiliumClusterwideNetworkPolicy'
             assert 'endpointSelector' not in doc['spec']
@@ -327,7 +332,7 @@ class TestHostFirewall:
         import sys
         sys.path.insert(0, str(REPO_ROOT / 'Tests'))
         from test_host_firewall import render, rules as nft_rules
-        nft = nft_rules(render(operator_cidr='203.0.113.7/32', mail=True))
+        nft = nft_rules(render(operator_cidr='203.0.113.7/32', mail=True, meet=True))
         nft_text = '\n'.join(nft)
         for doc in _host_policies():
             for _, rule in _rules(doc):

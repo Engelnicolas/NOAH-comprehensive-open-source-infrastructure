@@ -1,0 +1,27 @@
+---
+# Jitsi Meet, https://meet.${DOMAIN}. Opt-in: `setup gitops --with-jitsi` lists it
+# in apps-extra/ and network-policies/ (DESIGN.md J3). The jitsi-app Secret is
+# delivered out-of-band (`noah secrets apply`), like every other one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - provision-job.yaml
+  - prosody.yaml
+  - jicofo.yaml
+  - jvb.yaml
+  - web.yaml
+  - auth.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+
+# Hashed names: an edit rolls the pods that mount them.
+configMapGenerator:
+  - name: jitsi-auth
+    namespace: jitsi
+    files:
+      - jitsi_auth.py
+  - name: jitsi-auth-proxy
+    namespace: jitsi
+    files:
+      - nginx.conf=auth-proxy-nginx.conf

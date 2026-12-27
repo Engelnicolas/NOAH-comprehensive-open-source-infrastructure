@@ -17,13 +17,14 @@ OPERATOR = "203.0.113.7/32"
 MAIL_PORTS = "25, 465, 587, 143, 993"
 
 
-def render(operator_cidr=OPERATOR, mail=False, nodes=("198.51.100.10",)):
+def render(operator_cidr=OPERATOR, mail=False, meet=False, nodes=("198.51.100.10",)):
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
     env.filters["bool"] = lambda v: str(v).lower() in ("true", "yes", "1")
     template = env.from_string((ROLE / "templates" / "noah-host.nft.j2").read_text())
     return template.render(
         operator_cidr=operator_cidr,
         host_firewall_mail=mail,
+        host_firewall_meet=meet,
         host_firewall_cluster_nodes=list(nodes),
         groups={"k3s_nodes": list(nodes)},
     )
@@ -122,6 +123,12 @@ class TestT3MailPorts:
 
     def test_present_with_stalwart(self):
         assert f"tcp dport {{ {MAIL_PORTS} }} accept" in rules(render(mail=True))
+
+
+class TestMeetPort:
+    def test_only_with_jitsi(self):
+        assert not any("10000" in r for r in rules(render()))
+        assert "udp dport 10000 accept" in rules(render(meet=True))
 
 
 # --- T4 ---------------------------------------------------------------------

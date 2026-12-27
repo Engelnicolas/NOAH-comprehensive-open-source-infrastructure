@@ -1,0 +1,130 @@
+---
+# The web application, and the relay from the browser to Prosody.
+#
+# No third party at run time (J5): ENABLE_THIRD_PARTY_REQUESTS=0 turns Gravatar
+# off, and ENABLE_P2P=0 keeps two-person calls on the bridge, whose client-side
+# alternative asks a jitsi.net STUN server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: jitsi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      # Off: Kubernetes would inject variables such as PROSODY_PORT, which these
+      # images read as their own settings.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # s6-overlay refuses a /run its user does not own, and an emptyDir
+        # belongs to root: create a directory that belongs to uid 1000.
+        - name: run-dir
+          image: ghcr.io/jitsi/web:stable-11653
+          command: ["mkdir", "-p", "/work/run"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: web
+          image: ghcr.io/jitsi/web:stable-11653
+          env:
+            - name: PUBLIC_URL
+              value: "https://meet.${DOMAIN}"
+            - name: DISABLE_HTTPS
+              value: "1"
+            - name: ENABLE_IPV6
+              value: "0"
+            - name: ENABLE_AUTH
+              value: "1"
+            - name: ENABLE_GUESTS
+              value: "1"
+            - name: TOKEN_AUTH_URL
+              value: "https://meet.${DOMAIN}/auth/login?room={room}"
+            - name: XMPP_BOSH_URL_BASE
+              value: "http://prosody.jitsi.svc.cluster.local:5280"
+            - name: ENABLE_P2P
+              value: "0"
+            - name: ENABLE_THIRD_PARTY_REQUESTS
+              value: "0"
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /config.js
+              port: 8000
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /config.js
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /config.js
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /run
+              subPath: run
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: jitsi
+spec:
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

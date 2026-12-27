@@ -65,6 +65,9 @@ FAKE_SECRETS = {
     "REPLACE_WITH_STALWART_OIDC_CLIENT_SECRET":  "st-oidc-secret",
     "REPLACE_WITH_STALWART_DKIM_KEY_PEM":  "fake-dkim-pem",
     "REPLACE_WITH_STALWART_DKIM_TXT":      "v=DKIM1; k=rsa; p=fake",
+    "REPLACE_WITH_JITSI_JWT_APP_SECRET":       "jitsi-jwt",
+    "REPLACE_WITH_JITSI_JICOFO_AUTH_PASSWORD": "jitsi-jicofo",
+    "REPLACE_WITH_JITSI_JVB_AUTH_PASSWORD":    "jitsi-jvb",
     # Garage S3 consumption keys (Garage.md §7). garage-gitmirror has no
     # placeholder on purpose: it has no consuming namespace and no manifest.
     "REPLACE_WITH_GARAGE_NEXTCLOUD_KEY_ID": "GK" + "0" * 24,
@@ -154,6 +157,7 @@ class TestGetOrGenerateSecrets:
             # Empty dkim_private_key keeps _dkim_txt_value from invoking openssl.
             "nextcloud":  {"oidc_client_id": "nextcloud"},
             "stalwart":   {"oidc_client_id": "stalwart", "dkim_private_key": ""},
+            "jitsi":      {},
         }[svc]
 
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=mock_store), \
@@ -172,6 +176,7 @@ class TestGetOrGenerateSecrets:
             "headlamp":   {"oidc_client_id": "headlamp", "oidc_client_secret": "os"},
             "nextcloud":  {"oidc_client_id": "nextcloud"},
             "stalwart":   {"oidc_client_id": "stalwart", "dkim_private_key": ""},
+            "jitsi":      {},
             "garage-nextcloud": {"access_key_id": "GK1", "secret_access_key": "s1"},
             "garage-pgwal":     {"access_key_id": "GK2", "secret_access_key": "s2"},
             "garage-velero":    {"access_key_id": "GK3", "secret_access_key": "s3"},
@@ -202,15 +207,15 @@ class TestRenderAppSecretManifests:
                    return_value=mock_store):
             return render_app_secret_manifests(project_root, DOMAIN)
 
-    def test_renders_twelve_secret_documents(self, project_root):
+    def test_renders_every_secret_document(self, project_root):
         # 6 core (cloudflare ×2, authentik ×2, headlamp ×2)
-        # + 6 apps-extra (nextcloud ×3, stalwart ×3)
+        # + 7 apps-extra (nextcloud ×3, stalwart ×3, jitsi ×1)
         # + 4 Garage S3 (nextcloud, pg-wal, velero, logs — Garage.md §7).
         #   NOT five: garage-gitmirror is consumed outside the cluster and
         #   deliberately has no manifest.
         out = self._render(project_root)
-        assert out.count("apiVersion: v1") == 16
-        assert out.count("kind: Secret") == 16
+        assert out.count("apiVersion: v1") == 17
+        assert out.count("kind: Secret") == 17
         assert "\n---\n" in out  # multi-document stream
 
     def test_all_placeholders_filled(self, project_root):
@@ -256,7 +261,7 @@ class TestRenderAppSecretManifests:
 # ---------------------------------------------------------------------------
 
 class TestStalwartToggle:
-    """_set_stalwart_enabled rewrites apps-extra/ AND network-policies/
+    """_set_app_enabled rewrites apps-extra/ AND network-policies/
     kustomization.yaml to match the requested state, so the flag is not sticky
     across runs and the mail host policy always follows Stalwart (F10)."""
 
@@ -279,29 +284,41 @@ class TestStalwartToggle:
         """TF7: the mail host policy is listed exactly when Stalwart is."""
         from Scripts.gitops import gitops_init
         d = self._gitops_dir(tmp_path, ["nextcloud"])
-        gitops_init._set_stalwart_enabled(d, True, _noop_print_status)
+        gitops_init._set_app_enabled(d, "stalwart", True, _noop_print_status)
         assert "stalwart" in self._resources(d, "network-policies")
-        gitops_init._set_stalwart_enabled(d, False, _noop_print_status)
+        gitops_init._set_app_enabled(d, "stalwart", False, _noop_print_status)
         assert self._resources(d, "network-policies") == ["host.yaml"]
         assert self._resources(d) == ["nextcloud"]
 
     def test_disabling_removes_a_previously_added_entry(self, tmp_path):
         from Scripts.gitops import gitops_init
         d = self._gitops_dir(tmp_path, ["nextcloud", "stalwart"])
-        gitops_init._set_stalwart_enabled(d, False, _noop_print_status)
+        gitops_init._set_app_enabled(d, "stalwart", False, _noop_print_status)
         assert self._resources(d) == ["nextcloud"]
 
     def test_enabling_twice_does_not_duplicate_the_entry(self, tmp_path):
         from Scripts.gitops import gitops_init
         d = self._gitops_dir(tmp_path, ["nextcloud"])
-        gitops_init._set_stalwart_enabled(d, True, _noop_print_status)
-        gitops_init._set_stalwart_enabled(d, True, _noop_print_status)
+        gitops_init._set_app_enabled(d, "stalwart", True, _noop_print_status)
+        gitops_init._set_app_enabled(d, "stalwart", True, _noop_print_status)
         assert self._resources(d) == ["nextcloud", "stalwart"]
+
+    def test_jitsi_is_toggled_without_touching_stalwart(self, tmp_path):
+        from Scripts.gitops import gitops_init
+        d = self._gitops_dir(tmp_path, ["nextcloud", "stalwart"])
+        assert not gitops_init.app_enabled(d, "jitsi")
+        gitops_init._set_app_enabled(d, "jitsi", True, _noop_print_status)
+        assert gitops_init.app_enabled(d, "jitsi")
+        assert self._resources(d) == ["nextcloud", "stalwart", "jitsi"]
+        assert self._resources(d, "network-policies") == ["host.yaml", "jitsi"]
+        gitops_init._set_app_enabled(d, "jitsi", False, _noop_print_status)
+        assert self._resources(d) == ["nextcloud", "stalwart"]
+        assert self._resources(d, "network-policies") == ["host.yaml"]
 
     def test_missing_kustomization_raises(self, tmp_path):
         from Scripts.gitops import gitops_init
         with pytest.raises(RuntimeError, match="cannot toggle the Stalwart entry"):
-            gitops_init._set_stalwart_enabled(tmp_path, True, _noop_print_status)
+            gitops_init._set_app_enabled(tmp_path, "stalwart", True, _noop_print_status)
 
 
 # ---------------------------------------------------------------------------
@@ -564,6 +581,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # be left out (`setup gitops --without-stalwart`), but is on by default.
 APPS_EXTRA = ('nextcloud',)
 OPTIONAL_APPS_EXTRA = ('stalwart',)
+# In the repository but listed only by `setup gitops --with-jitsi` (J3).
+OPT_IN_APPS_EXTRA = ('jitsi',)
 
 
 def _load_yaml(path):
@@ -573,7 +592,8 @@ def _load_yaml(path):
 class TestAppsExtraWiring:
     def test_kustomization_lists_exactly_the_default_apps(self):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
-        assert sorted(listed) == sorted(APPS_EXTRA + OPTIONAL_APPS_EXTRA)
+        assert sorted(set(listed) - set(OPT_IN_APPS_EXTRA)) == sorted(
+            APPS_EXTRA + OPTIONAL_APPS_EXTRA)
 
     def test_every_app_directory_is_default_or_optional(self):
         """Catches an app added to the manifests but wired into neither list."""
@@ -581,7 +601,7 @@ class TestAppsExtraWiring:
             p.name for p in (REPO_ROOT / 'gitops/apps-extra').iterdir()
             if p.is_dir() and not p.name.startswith('.')
         )
-        assert on_disk == sorted(APPS_EXTRA + OPTIONAL_APPS_EXTRA)
+        assert on_disk == sorted(APPS_EXTRA + OPTIONAL_APPS_EXTRA + OPT_IN_APPS_EXTRA)
 
     @pytest.mark.parametrize('app', APPS_EXTRA)
     def test_app_is_listed(self, app):
@@ -593,7 +613,7 @@ class TestAppsExtraWiring:
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
         assert app in listed
 
-    @pytest.mark.parametrize('app', APPS_EXTRA + OPTIONAL_APPS_EXTRA)
+    @pytest.mark.parametrize('app', APPS_EXTRA + OPTIONAL_APPS_EXTRA + OPT_IN_APPS_EXTRA)
     def test_app_declares_its_own_namespace(self, app):
         ns = _load_yaml(REPO_ROOT / f'gitops/apps-extra/{app}/namespace.yaml')
         assert ns['kind'] == 'Namespace'

@@ -26,7 +26,8 @@ from typing import Any
 
 # Namespaces surfaced by `noah status`: the app namespaces created under
 # gitops/apps and gitops/apps-extra, plus kube-system for the CNI and Headlamp.
-MONITORED_NAMESPACES = ('authentik', 'headlamp', 'nextcloud', 'stalwart', 'kube-system')
+MONITORED_NAMESPACES = ('authentik', 'headlamp', 'nextcloud', 'stalwart', 'jitsi',
+                        'kube-system')
 
 # Optional imports with graceful fallbacks
 client: Any | None = None

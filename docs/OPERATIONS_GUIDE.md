@@ -12,14 +12,15 @@ installation see the [Deployment Guide](DEPLOYMENT_GUIDE.md).
 3. [Secrets](#secrets)
 4. [Garage object storage](#garage-object-storage)
 5. [Mail (Stalwart)](#mail-stalwart)
-6. [Network baseline](#network-baseline)
-7. [Host firewall](#host-firewall)
-8. [Common operations](#common-operations)
-9. [SSO](#sso)
-10. [Scaling to HA](#scaling-to-ha)
-11. [DNS day-2](#dns-day-2)
-12. [Disaster recovery](#disaster-recovery)
-13. [Command reference](#command-reference)
+6. [Video meetings (Jitsi)](#video-meetings-jitsi)
+7. [Network baseline](#network-baseline)
+8. [Host firewall](#host-firewall)
+9. [Common operations](#common-operations)
+10. [SSO](#sso)
+11. [Scaling to HA](#scaling-to-ha)
+12. [DNS day-2](#dns-day-2)
+13. [Disaster recovery](#disaster-recovery)
+14. [Command reference](#command-reference)
 
 ---
 
@@ -58,6 +59,7 @@ gitops/
 │   └── cilium-auth/            # Cilium GUI (Hubble UI) ingress + Authentik forward-auth
 ├── apps-extra/
 │   ├── nextcloud/              # file sync & share (OIDC via Authentik)
+│   ├── jitsi/                  # video meetings (Jitsi Meet) — opt-in
 │   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — on by default, see below
 └── network-policies/           # default-deny + allows, applied last (see Network baseline)
 ```
@@ -74,7 +76,8 @@ external-dns → cert-manager → cilium → nginx-ingress
                                     → network-policies (always last)
 ```
 
-Stalwart is the one component a default install can leave out: it is listed in
+Jitsi is opt-in: `setup gitops --with-jitsi` lists it, see [Video meetings](#video-meetings-jitsi).
+Stalwart is the one component of a default install that can be left out: it is listed in
 `gitops/apps-extra/kustomization.yaml` unless `setup gitops` is run with
 `--without-stalwart`. Because `apps-extra` reconciles with `prune: true`, that
 flag deletes the `stalwart` namespace and everything in it. Its manifests and
@@ -394,6 +397,34 @@ what makes mail Authentik sends to a user land in their mailbox. Consequences:
 
 ---
 
+## Video meetings (Jitsi)
+
+Off by default. To enable it on a running cluster:
+
+```bash
+python3 noah.py setup gitops --domain your-domain.com --with-jitsi
+python3 noah.py secrets apply        # delivers the jitsi-app Secret, before the push
+git add gitops/ && git commit -m 'feat: enable Jitsi' && git push
+```
+
+UDP 10000 must reach the node: `TF_VAR_meet_enabled=true` with `garage infra apply`
+(AWS, OVHcloud), and `cluster bootstrap` again where the nftables host firewall is
+installed. `--without-jitsi` removes it; nothing is lost, it stores nothing.
+
+**Organising.** Open `https://meet.<domain>/<room>` and sign in: same account as Nextcloud
+and mail, and no password to type if a session is already open. Every Authentik user may
+organise; to restrict that, bind a policy to the `jitsi` application in Authentik.
+**Guests** open the same link without an account and wait until an organiser is there.
+
+Limits: a network that blocks UDP cannot join (no TURN relay yet), no recording, and a
+restart of the node ends the meetings in progress. Do not enable it for a client while the
+network baseline is in audit (`docs/DESIGN.md`, section J).
+
+After `secrets rotate --service jitsi` and `secrets apply`, delete the pods of the `jitsi`
+namespace: they read the Secret at startup.
+
+---
+
 ## Network baseline
 
 `gitops/network-policies/` holds a cluster-wide **default-deny** and one explicit allow
@@ -524,6 +555,7 @@ are logged, nothing is dropped yet.
 |---|---|
 | `gitops/network-policies/host.yaml` (`host-ingress`) | 22 and 6443 from `${OPERATOR_CIDR}`; API, kubelet, health and Hubble from the cluster; ICMP; DHCP replies; 80/443; the other nodes |
 | `gitops/network-policies/stalwart/host-policy.yaml` (`host-ingress-mail`) | the mail ports, listed only while Stalwart is enabled |
+| `gitops/network-policies/jitsi/host-policy.yaml` (`host-ingress-meet`) | UDP 10000, listed only while Jitsi is enabled |
 | `gitops/network-policies/allow-host-to-pods.yaml` | the node to every pod (kubelet probes) |
 
 `OPERATOR_CIDR` is in the `cluster-vars` ConfigMap, seeded by `cluster bootstrap
@@ -634,6 +666,7 @@ it is idempotent and there is no manual Authentik step. The bootstrap admin is
 | Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled; its HTML is served `Cache-Control: no-store`, so an expired session always comes back to the sign-in page |
 | Nextcloud | OIDC, confidential (`user_oidc`) | `nextcloud-oidc` | local `admin` stays as break-glass |
 | Stalwart | OIDC, **public** (PKCE) | `stalwart-oidc` | web interface callbacks `/admin/oauth/callback` and `/account/oauth/callback`; tokens also accepted over IMAP/SMTP (OAUTHBEARER) and JMAP |
+| Jitsi *(opt-in)* | forward-auth (proxy provider) on `/auth/login` only | `jitsi-proxy` | `jitsi-auth` turns the session into a Jitsi token; guests do not sign in |
 
 The Nextcloud provisioning Job also creates an Authentik group `admin` holding `akadmin`;
 Nextcloud maps the `groups` claim, so its members are Nextcloud administrators. Stalwart

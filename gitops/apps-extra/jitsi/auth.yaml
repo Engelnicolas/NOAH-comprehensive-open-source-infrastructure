@@ -1,0 +1,147 @@
+---
+# Turns an Authentik session into a Jitsi token (DESIGN.md J6). It trusts the
+# X-authentik-* headers: the network policy lets nginx-ingress alone reach it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jitsi-auth
+  namespace: jitsi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jitsi-auth
+  template:
+    metadata:
+      labels:
+        app: jitsi-auth
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jitsi-auth
+          image: python:3.12-slim
+          command: ["python", "/app/jitsi_auth.py"]
+          env:
+            - name: PUBLIC_HOST
+              value: "meet.${DOMAIN}"
+            - name: JWT_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JWT_APP_SECRET
+          ports:
+            - containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /app
+      volumes:
+        - name: config
+          configMap:
+            name: jitsi-auth
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jitsi-auth
+  namespace: jitsi
+spec:
+  selector:
+    app: jitsi-auth
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8081
+---
+# Same role as cilium-auth-proxy: presents Host: meet.${DOMAIN} to Authentik's
+# embedded outpost, which picks the provider from it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jitsi-auth-proxy
+  namespace: jitsi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jitsi-auth-proxy
+  template:
+    metadata:
+      labels:
+        app: jitsi-auth-proxy
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jitsi-auth-proxy
+          image: nginxinc/nginx-unprivileged:alpine
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: jitsi-auth-proxy
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jitsi-auth-proxy
+  namespace: jitsi
+spec:
+  selector:
+    app: jitsi-auth-proxy
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

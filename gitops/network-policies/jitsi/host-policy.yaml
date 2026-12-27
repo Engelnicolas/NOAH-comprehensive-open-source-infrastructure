@@ -1,0 +1,18 @@
+---
+# Media port on the node, only while Jitsi is enabled. Toggled with apps-extra by
+# `setup gitops --with-jitsi`, and here for the reason given in
+# ../stalwart/host-policy.yaml (DESIGN.md F10).
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: host-ingress-meet
+spec:
+  description: "NOAH host firewall - video media, Jitsi enabled"
+  nodeSelector: {}
+  ingress:
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "10000"
+              protocol: UDP

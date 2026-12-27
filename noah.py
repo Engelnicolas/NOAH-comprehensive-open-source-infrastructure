@@ -410,7 +410,7 @@ def add_nodes(ctx, primary, nodes, ssh_user, ssh_key, k3s_version):
 def cluster_preflight(ctx, node, ssh_user, ssh_key, node_ip, with_stalwart):
     """Check the host contract over SSH, without changing anything."""
     from Scripts.cluster_create.preflight_utils import run_preflight
-    from Scripts.gitops.gitops_init import stalwart_enabled
+    from Scripts.gitops.gitops_init import app_enabled
     from Scripts.security.canonical_store import get_canonical_store
 
     root = Path(__file__).parent
@@ -419,7 +419,7 @@ def cluster_preflight(ctx, node, ssh_user, ssh_key, node_ip, with_stalwart):
     node = node or recorded or click.prompt('Node address')
     passed, _ = run_preflight(
         node=node, ssh_user=ssh_user, ssh_key=ssh_key, node_ip=node_ip,
-        with_stalwart=with_stalwart or stalwart_enabled(root / 'gitops'),
+        with_stalwart=with_stalwart or app_enabled(root / 'gitops', 'stalwart'),
         project_root=root,
     )
     sys.exit(0 if passed else 1)
@@ -1200,8 +1200,12 @@ def reset(force):
                    'needs outbound TCP 25 and a PTR record on the node). Not sticky — '
                    'a later run with --without-stalwart removes it from the '
                    'reconciliation graph again.')
+@click.option('--with-jitsi/--without-jitsi', 'with_jitsi', default=None,
+              help='Deploy Jitsi Meet at meet.<domain>, organisers signing in through '
+                   'Authentik (off in the repository; needs inbound UDP 10000). '
+                   'Without the option, the current choice is kept.')
 @click.pass_context
-def gitops(ctx, domain, node_ip, with_stalwart):
+def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
     from Scripts.gitops.gitops_init import setup_gitops
     from Scripts.security.canonical_store import get_canonical_store
@@ -1227,6 +1231,8 @@ def gitops(ctx, domain, node_ip, with_stalwart):
     click.echo(f"  Node IP : {node_ip or '(none — ${NODE_PUBLIC_IP} left unsubstituted)'}")
     click.echo(f"  GitOps  : {project_root / 'gitops'}")
     click.echo(f"  Stalwart: {'enabled (--without-stalwart to leave mail out)' if with_stalwart else 'disabled'}")
+    if with_jitsi is not None:
+        click.echo(f"  Jitsi   : {'enabled' if with_jitsi else 'disabled'}")
     click.echo("")
 
     try:
@@ -1236,6 +1242,7 @@ def gitops(ctx, domain, node_ip, with_stalwart):
             print_status=print_status,
             node_public_ip=node_ip,
             with_stalwart=with_stalwart,
+            with_jitsi=with_jitsi,
         )
     except Exception as e:
         print_status(f"[ERROR] {e}", "ERROR")

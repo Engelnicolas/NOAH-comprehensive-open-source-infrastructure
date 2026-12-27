@@ -80,6 +80,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Hubble UI** | Live network flows, forward-auth | with Cilium |
 | **Nextcloud** | File sync and share, OIDC | chart ≥ 9.4.4 |
 | **Stalwart** | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
+| **Jitsi Meet** | Video meetings, opt-in | stable-11653 |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
@@ -133,6 +134,7 @@ python3 noah.py password show-password      # Authentik admin: akadmin
 | Nextcloud | `https://nextcloud.<domain>` | Log in with Authentik, or local `admin` |
 | Stalwart | `https://mail.<domain>/account/` | your Authentik email address → Authentik |
 | Stalwart console | `https://mail.<domain>/admin/` | Authentik, or break-glass `admin` |
+| Jitsi Meet *(opt-in)* | `https://meet.<domain>/<room>` | Authentik to organise; guests need no account |
 
 **Mail is on by default** (`setup gitops --without-stalwart` leaves it out). In Stalwart a user's mailbox
 is their Authentik email, so give people a `<name>@<domain>` address in Authentik. Sending

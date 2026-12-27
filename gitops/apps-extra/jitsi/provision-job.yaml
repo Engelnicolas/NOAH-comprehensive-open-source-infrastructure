@@ -1,0 +1,61 @@
+---
+# Registers Jitsi in Authentik as a forward-auth application: same accounts and
+# same session as Nextcloud and mail. Restrict who may open meetings by binding a
+# policy to the `jitsi` application in Authentik; nothing changes here.
+#
+# Mounts the unhashed ConfigMap, like nextcloud/provision-job.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: authentik-provision-jitsi
+  namespace: authentik
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: provisioner
+          image: python:3.12-slim
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export HOME=/tmp
+              pip install --quiet --user requests
+              python /scripts/authentik_provisioner.py \
+                --service jitsi \
+                --type proxy \
+                --external-host "https://meet.${DOMAIN}"
+          envFrom:
+            - secretRef:
+                name: authentik-bootstrap-token
+          env:
+            - name: AUTHENTIK_URL
+              value: "http://authentik-server.authentik.svc.cluster.local"
+            - name: AUTHENTIK_EXTERNAL_URL
+              value: "https://auth.${DOMAIN}"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: provisioner
+              mountPath: /scripts
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: provisioner
+          configMap:
+            name: authentik-provisioner-script-static
+            defaultMode: 0755

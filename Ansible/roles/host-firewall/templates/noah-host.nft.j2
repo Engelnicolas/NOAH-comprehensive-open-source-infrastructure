@@ -48,6 +48,11 @@ table inet noah_host {
     # 8. Mail, because Stalwart is enabled.
     tcp dport { 25, 465, 587, 143, 993 } accept
 {% endif %}
+{% if host_firewall_meet | bool %}
+
+    # 10. Video media, because Jitsi is enabled.
+    udp dport 10000 accept
+{% endif %}
 {% if groups['k3s_nodes'] | default([]) | length > 1 %}
 
     # 9. Other cluster nodes (multi-node): etcd, kubelet, VXLAN, Cilium health.

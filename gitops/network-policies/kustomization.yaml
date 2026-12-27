@@ -17,6 +17,7 @@
 # node) lives in ./stalwart/ here, and `setup gitops` toggles the `- stalwart`
 # entry below in the same change as apps-extra: a host policy must never land
 # in an earlier stage than host.yaml (DESIGN.md F10).
+# Jitsi, opt-in, works the same way with ./jitsi/.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

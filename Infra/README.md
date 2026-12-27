@@ -133,6 +133,9 @@ Stalwart, deployed by default (on; set it false with `--without-stalwart`), and
 `mail_ptr_domain` sets the reverse DNS of the Elastic IP (empty by default) —
 see the Deployment Guide, *Mail prerequisites*.
 
+**Video.** `meet_enabled` (off) opens UDP 10000 for Jitsi Meet, with
+`setup gitops --with-jitsi`.
+
 **Resource descriptions must stay in the EC2 character set**
 (`a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*`). An em dash or a `§` in a security group
 rule description makes `apply` fail half-way with `InvalidParameterValue`.

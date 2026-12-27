@@ -171,6 +171,12 @@ variable "mail_enabled" {
   default     = true
 }
 
+variable "meet_enabled" {
+  description = "Open UDP 10000 on the compute node for the Jitsi Meet media. Set true with setup gitops --with-jitsi."
+  type        = bool
+  default     = false
+}
+
 variable "mail_ptr_domain" {
   description = "Reverse DNS name to set on the Elastic IP, e.g. mail.example.com. Empty leaves the PTR untouched. AWS only accepts it once a forward A record with that name already resolves to the address, so set it after external-dns has published the mail record."
   type        = string

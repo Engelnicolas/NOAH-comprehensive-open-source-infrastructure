@@ -1,0 +1,119 @@
+---
+# Video bridge. Media arrives on UDP 10000 through hostPort (J4), as mail and web
+# do; no Service: nothing in the cluster connects to it.
+#
+# The bridge announces the node's public address, and asks no STUN server for it:
+# the default one belongs to jitsi.net (J5).
+#
+# The CPU limit is deliberate: without it a busy meeting starves Authentik and
+# Nextcloud on the same node.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jvb
+  namespace: jitsi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jvb
+  template:
+    metadata:
+      labels:
+        app: jvb
+    spec:
+      # Off: Kubernetes would inject variables such as PROSODY_PORT, which these
+      # images read as their own settings.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # s6-overlay refuses a /run its user does not own, and an emptyDir
+        # belongs to root: create a directory that belongs to uid 1000.
+        - name: run-dir
+          image: ghcr.io/jitsi/jvb:stable-11653
+          command: ["mkdir", "-p", "/work/run"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: jvb
+          image: ghcr.io/jitsi/jvb:stable-11653
+          env:
+            - name: XMPP_SERVER
+              value: "prosody"
+            - name: JVB_ADVERTISE_IPS
+              value: "${NODE_PUBLIC_IP}"
+            - name: JVB_DISABLE_STUN
+              value: "1"
+            - name: JVB_PORT
+              value: "10000"
+            - name: VIDEOBRIDGE_MAX_MEMORY
+              value: "3072m"
+            - name: JVB_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JVB_AUTH_PASSWORD
+          ports:
+            - name: media
+              containerPort: 10000
+              hostPort: 10000
+              protocol: UDP
+          startupProbe:
+            httpGet:
+              path: /about/health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /about/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /about/health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 1
+              memory: 3584Mi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /run
+              subPath: run
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

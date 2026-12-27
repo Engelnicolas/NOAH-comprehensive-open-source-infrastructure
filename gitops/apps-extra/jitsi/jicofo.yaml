@@ -1,0 +1,102 @@
+---
+# Conference focus: opens rooms, only for a user Prosody authenticated by token,
+# and assigns participants to the bridge.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jicofo
+  namespace: jitsi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jicofo
+  template:
+    metadata:
+      labels:
+        app: jicofo
+    spec:
+      # Off: Kubernetes would inject variables such as PROSODY_PORT, which these
+      # images read as their own settings.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # s6-overlay refuses a /run its user does not own, and an emptyDir
+        # belongs to root: create a directory that belongs to uid 1000.
+        - name: run-dir
+          image: ghcr.io/jitsi/jicofo:stable-11653
+          command: ["mkdir", "-p", "/work/run"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: jicofo
+          image: ghcr.io/jitsi/jicofo:stable-11653
+          env:
+            - name: AUTH_TYPE
+              value: "jwt"
+            - name: ENABLE_AUTH
+              value: "1"
+            - name: XMPP_SERVER
+              value: "prosody"
+            - name: JICOFO_MAX_MEMORY
+              value: "1024m"
+            - name: JICOFO_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JICOFO_AUTH_PASSWORD
+          startupProbe:
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["/usr/local/bin/healthcheck.sh"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1280Mi
+            limits:
+              memory: 1536Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /run
+              subPath: run
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

@@ -11,6 +11,9 @@ operator_cidr: ""
 # Stalwart is listed in gitops/apps-extra/kustomization.yaml.
 host_firewall_mail: false
 
+# Open UDP 10000 (video media). Set the same way, when Jitsi is listed there.
+host_firewall_meet: false
+
 # Addresses of every cluster node, accepted without restriction (multi-node
 # only: etcd, kubelet, VXLAN, Cilium health). Derived from the inventory and
 # the gathered facts, so both the SSH address and the private address count.

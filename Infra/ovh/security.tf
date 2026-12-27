@@ -36,7 +36,10 @@ locals {
     [
       for name, port in local.public_ports :
       { protocol = "TCP", port = port, cidr = "0.0.0.0/0", description = "Public ${name}" }
-    ]
+    ],
+    var.meet_enabled ? [
+      { protocol = "UDP", port = 10000, cidr = "0.0.0.0/0", description = "Jitsi Meet media" },
+    ] : []
   )
 }
 

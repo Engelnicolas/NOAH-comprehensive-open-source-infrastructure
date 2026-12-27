@@ -256,6 +256,18 @@ resource "aws_vpc_security_group_ingress_rule" "compute_mail" {
   ip_protocol       = "tcp"
 }
 
+# Jitsi Meet media (opt-in), bound with hostPort on the compute node.
+resource "aws_vpc_security_group_ingress_rule" "compute_meet" {
+  count = var.meet_enabled ? 1 : 0
+
+  security_group_id = aws_security_group.compute.id
+  description       = "Jitsi Meet media"
+  cidr_ipv4         = "0.0.0.0/0"
+  from_port         = 10000
+  to_port           = 10000
+  ip_protocol       = "udp"
+}
+
 # PTR for the Elastic IP. Receivers reject or spam-folder mail whose sending
 # address has no matching reverse record.
 resource "aws_eip_domain_name" "mail" {

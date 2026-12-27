@@ -174,6 +174,39 @@ No mail has yet been checked by an external receiver.
 
 ---
 
+## Video meetings (J)
+
+Jitsi Meet, from `../Specs/visio-jitsi.md`, which keeps the comparison of solutions, the
+acceptance criteria (AJ) and the open questions (QJ). Built on 27 December 2026, never
+deployed yet.
+
+| ID | Decision | Why |
+|---|---|---|
+| **J1** | Jitsi Meet | Closest to Google Meet; Apache 2.0; no state without recording |
+| **J2** | Own manifests, not the community chart | The chart exposes the bridge through `NodePort` or `LoadBalancer`, which NOAH refuses (test T5) |
+| **J3** | Opt-in: `setup gitops --with-jitsi`, `TF_VAR_meet_enabled=true`. Without the option, `setup gitops` keeps the current choice | Off until AJ1-AJ11 pass |
+| **J4** | Media on `hostPort` UDP 10000, announced as `${NODE_PUBLIC_IP}` | Same model as nginx-ingress and Stalwart; first UDP `hostPort` of the project (QJ2) |
+| **J5** | No third party at run time: no STUN server, no Gravatar, calls between two people stay on the bridge; no pod may reach `world` | A third party that sees participants' addresses is in the path |
+| **J6** | Organisers sign in through Authentik (forward-auth); `jitsi-auth` signs a token for one room and one hour; guests join by link once an organiser has opened the room | Same accounts and session as Nextcloud and mail. No LDAP: Jitsi would ask for the password itself, which bypasses Authentik's session and second factor |
+| **J7** | TURN (coturn) for networks that block UDP: **not built** | An open relay is a path to the metadata service and to Garage; it needs the baseline in enforce |
+| **J8** | No recording, no telephony, no transcription | Keeps Jitsi without vital state |
+| **J9** | One tag for the four images | Upstream tests them together only |
+| **J10** | No persistence, Prosody included | Its two technical accounts are re-created at each start |
+
+Differences from the specification, found in the images (`stable-11653`): they run as uid
+1000 on a read-only root, but need a `/run` that uid owns (init container); `web` listens
+on 8000; the bridge channel is SCTP, so no flow to port 9090. The token carries no email
+address: participants would have no use for it.
+
+Checked with the real images on a workstation: a guest cannot open a room; the main
+domain refuses a missing or forged token; a token of another room is refused; the
+organiser becomes room owner and the guest does not.
+
+**Until the baseline is in enforce**, any pod could reach `jitsi-auth` with a forged
+identity header and sign in to a meeting: do not enable Jitsi for a client before phase 3.
+
+---
+
 ## Platform decisions cited in code (D)
 
 From `../Specs/carte-etat-noah.md`, which remains the reference.
@@ -197,6 +230,7 @@ field trials.
 | T1-T14, T1b, T8b, T11b | Garage: inventory, SSH key distinct from the cluster's (T2), no admin secret in the cluster store (T3), credential formats, derived factor (T8), inventory without secret (T12), IAM refusal (T14, integration) | `Tests/test_garage.py` |
 | T1-T5 (host) | nftables rules: default deny, 22/6443 from the operator only, mail ports only with Stalwart, rollback armed before loading, no `NodePort`/`LoadBalancer` | `Tests/test_host_firewall.py` |
 | T6-T7 (host) | Preflight checks on simulated output; pod range read from the HelmRelease | `Tests/test_preflight.py` |
+| Jitsi | Token bound to one room, no identity no token, guests cannot open rooms, no third party, no persistence | `Tests/test_jitsi.py` |
 | Baseline invariants | Default-deny not inert, pod ports, 2525 relay senders, IMDS and Garage ports never allowed, audit mode committed | `Tests/test_network_policies.py` |
 
 T1-T7 exist twice, in two numbering spaces: the file that cites them tells which.
@@ -309,6 +343,10 @@ deployment of the network baseline.
   check after the first roll of `linux-aws`. It does not repair a node already booted
   on a newer series (an AMI built after the roll): the guard refuses, the newer
   `linux-image` is removed by hand, then reboot.
+- **Jitsi**: first deployment (QJ1-QJ7, AJ1-AJ11), media over the UDP `hostPort` first;
+  coturn (J7); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
+  `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
+  shows losses.
 - **Field trials** V1-V5, V7-V10.
 - **Known issue**: `garage infra destroy` cannot be driven non-interactively (its prompt
   consumes standard input before OpenTofu asks).

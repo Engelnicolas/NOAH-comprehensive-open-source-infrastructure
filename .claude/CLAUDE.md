@@ -23,7 +23,7 @@ A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
   from this repository: Cilium, ingress-nginx, cert-manager, external-dns, CoreDNS,
-  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default).
+  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default), Jitsi Meet (opt-in).
 - **Object storage**: Garage on separate machines, out of the cluster's reach.
 
 Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
@@ -38,7 +38,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 |---|---|
 | `noah.py` | every CLI command; Garage and `garage infra` (the OpenTofu wrapper) are defined inline |
 | `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `preflight_utils.py` (host contract), `verify_utils.py`, `flux_utils.py` |
-| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart toggle, templates of every out-of-band Secret (`render_app_secret_manifests`) |
+| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart and Jitsi toggles, templates of every out-of-band Secret (`render_app_secret_manifests`) |
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
@@ -50,6 +50,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
+| `gitops/apps-extra/jitsi/` | Jitsi Meet (DESIGN.md J), opt-in; `jitsi_auth.py` turns an Authentik session into a Jitsi token |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
 | `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
 | `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
@@ -72,7 +73,7 @@ python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflar
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
-python3 noah.py setup gitops --domain example.com --node-ip <ip> [--without-stalwart]
+python3 noah.py setup gitops --domain example.com --node-ip <ip> [--without-stalwart] [--with-jitsi]
 python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
 python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | destroy
@@ -164,6 +165,7 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Cilium CLI on the node | latest stable, **unpinned** | `Ansible/roles/cilium-preflight/tasks/main.yml` |
 | Garage | v1.0.1 | `Ansible/roles/garage-install/defaults/main.yml` |
 | Stalwart / stalwart-cli | v0.16.27 / 1.0.10 | `gitops/apps-extra/stalwart/statefulset.yaml`, `provision-config-job.yaml` |
+| Jitsi (four images, one tag) | stable-11653 | `gitops/apps-extra/jitsi/{prosody,jicofo,jvb,web}.yaml` |
 | Provisioning Job image | `python:3.12-slim` | `gitops/**/provision*-job.yaml` |
 | OpenTofu / AWS provider | ≥ 1.10 / ≥ 5.86.0 (lock: 6.73.0) | `Infra/aws/main.tf`, `Infra/aws/.terraform.lock.hcl` (committed) |
 | Python dependencies | floors | `Scripts/utils/requirements.txt` |
@@ -207,7 +209,7 @@ badge at the top of the README).
   in an earlier stage, closes everything it does not open (TF10). Anything it opens must
   also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy
   is toggled by `setup gitops [--without-stalwart]` in `network-policies/kustomization.yaml`
-  as well as `apps-extra/`. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
+  as well as `apps-extra/`; Jitsi's by `--with-jitsi`, the same way. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
   (6 December 2026, DESIGN.md open items). No HTTP rule in any policy while it is on: Envoy
   runs on the host, and the host firewall drops the pod's reply (deviation 9).
 - **Topology C** (machine behind a router): the public address must be fixed, the router

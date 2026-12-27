@@ -1,0 +1,210 @@
+---
+# Network policies of Jitsi, here for the same reason as Stalwart's: they exist
+# only when Jitsi does. Pod ports, never Service ports.
+#
+# No pod has any egress to `world` (J5): the bridge only answers participants.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prosody
+  namespace: jitsi
+spec:
+  description: "jitsi signalling - from the web relay, the focus and the bridge"
+  endpointSelector:
+    matchLabels:
+      app: prosody
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: web
+      toPorts:
+        - ports:
+            - port: "5280"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app: jicofo
+        - matchLabels:
+            app: jvb
+      toPorts:
+        - ports:
+            - port: "5222"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jicofo
+  namespace: jitsi
+spec:
+  description: "jitsi focus - signalling only"
+  endpointSelector:
+    matchLabels:
+      app: jicofo
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: prosody
+      toPorts:
+        - ports:
+            - port: "5222"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jvb
+  namespace: jitsi
+spec:
+  description: "jitsi bridge - public media in, signalling out"
+  endpointSelector:
+    matchLabels:
+      app: jvb
+  ingress:
+    # hostPort: the source may show up as the node, as for Stalwart.
+    - fromEntities:
+        - world
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "10000"
+              protocol: UDP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: prosody
+      toPorts:
+        - ports:
+            - port: "5222"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: web
+  namespace: jitsi
+spec:
+  description: "jitsi web - from the ingress, to signalling"
+  endpointSelector:
+    matchLabels:
+      app: web
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: nginx-ingress
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: prosody
+      toPorts:
+        - ports:
+            - port: "5280"
+              protocol: TCP
+---
+# THE ISSUER BELIEVES THE IDENTITY HEADERS IT RECEIVES: this rule is what makes
+# that safe. Anything added here can sign itself in as any user.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jitsi-auth
+  namespace: jitsi
+spec:
+  description: "jitsi token issuer - from the ingress ONLY, no egress"
+  endpointSelector:
+    matchLabels:
+      app: jitsi-auth
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: nginx-ingress
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jitsi-auth-proxy
+  namespace: jitsi
+spec:
+  description: "jitsi forward-auth proxy - from the ingress, to Authentik"
+  endpointSelector:
+    matchLabels:
+      app: jitsi-auth-proxy
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: nginx-ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: authentik
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+---
+# Other side of the flows above, in the namespaces they come from or go to.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ingress-to-jitsi
+  namespace: nginx-ingress
+spec:
+  description: "ingress-nginx to Jitsi"
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: web
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: jitsi-auth
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: jitsi-auth-proxy
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jitsi-forward-auth
+  namespace: authentik
+spec:
+  description: "authentik server - from the Jitsi forward-auth proxy"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: jitsi-auth-proxy
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP

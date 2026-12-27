@@ -33,6 +33,7 @@
         - headlamp
         - nextcloud
         - stalwart
+        - jitsi
         # Garage S3 consumers (Garage.md §7). Created here although the
         # workloads arrive in later lots: the credentials are delivered by
         # lot 3, and a Secret cannot land in a namespace that does not exist.

@@ -424,8 +424,9 @@ errors.
 | Nextcloud | `https://nextcloud.your-domain.com` | "Log in with Authentik", or local `admin` |
 | Stalwart | `https://mail.your-domain.com/account/` | your Authentik email → Authentik |
 | Stalwart console | `https://mail.your-domain.com/admin/` | Authentik, or break-glass `admin` (`secrets canonical --show`, service `stalwart`) |
+| Jitsi Meet *(opt-in, `--with-jitsi`)* | `https://meet.your-domain.com/<room>` | Authentik to organise; guests need no account |
 
-The OIDC clients (Headlamp, Nextcloud, Stalwart) and the Hubble forward-auth proxy are
+The OIDC clients (Headlamp, Nextcloud, Stalwart) and the Hubble and Jitsi forward-auth proxies are
 **provisioned automatically** in Authentik during reconciliation. The Authentik admin's
 email is `akadmin@your-domain.com`.
 

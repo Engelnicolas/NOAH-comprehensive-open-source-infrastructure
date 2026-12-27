@@ -1,0 +1,156 @@
+---
+# XMPP signalling. Two virtual hosts: the main one admits only a token signed by
+# jitsi-auth, the guest one anybody. Jicofo then refuses to open a room for a
+# guest: that is what makes guests wait for a signed-in organiser (DESIGN.md J6).
+#
+# The four Jitsi images share ONE tag: upstream tests them together only (J9).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prosody
+  namespace: jitsi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: prosody
+  template:
+    metadata:
+      labels:
+        app: prosody
+    spec:
+      # Off: Kubernetes would inject variables such as PROSODY_PORT, which these
+      # images read as their own settings.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # s6-overlay refuses a /run its user does not own, and an emptyDir
+        # belongs to root: create a directory that belongs to uid 1000.
+        - name: run-dir
+          image: ghcr.io/jitsi/prosody:stable-11653
+          command: ["mkdir", "-p", "/work/run"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: prosody
+          image: ghcr.io/jitsi/prosody:stable-11653
+          env:
+            - name: AUTH_TYPE
+              value: "jwt"
+            - name: ENABLE_AUTH
+              value: "1"
+            - name: ENABLE_GUESTS
+              value: "1"
+            - name: JWT_APP_ID
+              value: "noah"
+            - name: JWT_ACCEPTED_ISSUERS
+              value: "noah"
+            - name: JWT_ACCEPTED_AUDIENCES
+              value: "jitsi"
+            - name: JWT_ALLOW_EMPTY
+              value: "0"
+            - name: PUBLIC_URL
+              value: "https://meet.${DOMAIN}"
+            - name: ENABLE_IPV6
+              value: "0"
+            - name: JWT_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JWT_APP_SECRET
+            - name: JICOFO_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JICOFO_AUTH_PASSWORD
+            - name: JVB_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: jitsi-app
+                  key: JVB_AUTH_PASSWORD
+          ports:
+            - name: xmpp
+              containerPort: 5222
+              protocol: TCP
+            - name: http
+              containerPort: 5280
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5280
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5280
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5280
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: work
+              mountPath: /run
+              subPath: run
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /var/lib/prosody
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        # No PVC: the only accounts are re-created at each start (J10).
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prosody
+  namespace: jitsi
+spec:
+  selector:
+    app: prosody
+  ports:
+    - name: xmpp
+      port: 5222
+      targetPort: 5222
+    - name: http
+      port: 5280
+      targetPort: 5280

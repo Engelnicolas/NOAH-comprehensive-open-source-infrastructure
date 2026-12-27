@@ -62,6 +62,12 @@ variable "use_default_security_group" {
   default     = false
 }
 
+variable "meet_enabled" {
+  description = "Open UDP 10000 on the compute node for the Jitsi Meet media. Set true with setup gitops --with-jitsi."
+  type        = bool
+  default     = false
+}
+
 variable "mail_ptr_domain" {
   description = "Reverse DNS name of the public address, e.g. mail.example.com. Supplied by `noah garage infra` once its A record resolves to the instance; empty leaves the reverse DNS untouched."
   type        = string

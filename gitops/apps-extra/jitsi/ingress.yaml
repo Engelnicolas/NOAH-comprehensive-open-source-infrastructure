@@ -1,0 +1,82 @@
+---
+# The application, WITHOUT authentication: guests join by link.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jitsi
+  namespace: jitsi
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # The browser comes back from sign-in with its token in the URL.
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+    # XMPP over WebSocket stays open for the whole meeting.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "meet.${DOMAIN}"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+  tls:
+    - secretName: meet-tls
+      hosts: ["meet.${DOMAIN}"]
+---
+# Organiser sign-in, behind Authentik. Same annotations, for the same reasons, as
+# gitops/apps/cilium-auth/cilium-ingress.yaml. nginx sets the X-authentik-*
+# headers from Authentik's answer, overwriting any the client sent.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jitsi-login
+  namespace: jitsi
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "http://jitsi-auth-proxy.jitsi.svc.cluster.local/outpost.goauthentik.io/auth/nginx"
+    nginx.ingress.kubernetes.io/auth-signin: "https://meet.${DOMAIN}/outpost.goauthentik.io/start"
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-authentik-username,X-authentik-name,X-authentik-uid"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "meet.${DOMAIN}"
+      http:
+        paths:
+          - path: /auth/login
+            pathType: Exact
+            backend:
+              service:
+                name: jitsi-auth
+                port:
+                  number: 80
+  tls:
+    - secretName: meet-tls
+      hosts: ["meet.${DOMAIN}"]
+---
+# The outpost's own endpoints, which must stay outside the authentication above.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jitsi-outpost
+  namespace: jitsi
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "meet.${DOMAIN}"
+      http:
+        paths:
+          - path: /outpost.goauthentik.io
+            pathType: Prefix
+            backend:
+              service:
+                name: jitsi-auth-proxy
+                port:
+                  number: 80
+  tls:
+    - secretName: meet-tls
+      hosts: ["meet.${DOMAIN}"]

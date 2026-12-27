@@ -648,8 +648,8 @@ def run_bootstrap(
     node_list = _resolve_nodes(node, nodes, ha)
     _check_existing_cluster(force_reset)
 
-    from Scripts.gitops.gitops_init import stalwart_enabled
-    with_stalwart = stalwart_enabled(ansible_dir.parent / "gitops")
+    from Scripts.gitops.gitops_init import app_enabled
+    with_stalwart = app_enabled(ansible_dir.parent / "gitops", "stalwart")
 
     # hebergement-ovh-baremetal.md H8: refuse at the start rather than fail
     # half-way on a machine no NOAH code created.
@@ -731,6 +731,7 @@ def run_bootstrap(
         extra_vars["operator_cidr"] = operator_cidr
     if host_firewall:
         extra_vars["host_firewall_mail"] = with_stalwart
+        extra_vars["host_firewall_meet"] = app_enabled(ansible_dir.parent / "gitops", "jitsi")
         extra_vars["host_firewall_force"] = bool(host_firewall_force)
     # Seed the operator-declared node public IP (recorded by `setup gitops
     # --node-ip` in the canonical store) so the flux-bootstrap role writes
