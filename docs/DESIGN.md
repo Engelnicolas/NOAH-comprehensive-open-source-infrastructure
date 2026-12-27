@@ -342,12 +342,13 @@ deployment of the network baseline.
 
 ## Open items
 
-- **Traefik** (N11): tested on 27 December 2026 against a real K3s API with simulated
-  applications; never run on a cluster. The switch itself (two pushes, Operations Guide)
-  is untested.
+- **Traefik** (N11): in service on OVHcloud since 27 December 2026. The switch (two pushes,
+  Operations Guide) cut the web applications for 60 to 90 seconds and moved no DNS record.
+  Not checked yet: an interactive sign-in, and a fresh deployment.
 - **Baseline**: phase 3 (enforce) done on 27 December 2026 on OVHcloud, after a 10-minute
   recording under provoked traffic instead of the planned 24-48 h: certificate renewal, an
-  interactive sign-in and a Jitsi call were not in it. Next: phase 5 (`toFQDNs`).
+  interactive sign-in and a Jitsi call were not in it. Next: phase 5 (`toFQDNs`),
+  started with `version.goauthentik.io` for Authentik.
 - **Cilium host firewall**, observed in audit on AWS on 6 December 2026: **QH9** no,
   `default-deny-all` does not select the host (the host endpoint is `audit-ingress`, not
   `audit-both`); **QH1** yes, the global audit mode covers it; **QH3** no, Garage NAT

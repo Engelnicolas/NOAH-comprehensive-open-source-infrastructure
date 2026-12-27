@@ -82,6 +82,13 @@ spec:
         - ports:
             - port: "2525"
               protocol: TCP
+    # Check for new Authentik versions: this one name, nothing else outside.
+    - toFQDNs:
+        - matchName: version.goauthentik.io
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
