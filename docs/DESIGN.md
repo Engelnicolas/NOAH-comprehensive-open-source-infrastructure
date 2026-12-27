@@ -177,8 +177,8 @@ No mail has yet been checked by an external receiver.
 ## Video meetings (J)
 
 Jitsi Meet, from `../Specs/visio-jitsi.md`, which keeps the comparison of solutions, the
-acceptance criteria (AJ) and the open questions (QJ). Built on 27 December 2026, never
-deployed yet.
+acceptance criteria (AJ) and the open questions (QJ). Built and first deployed on
+27 December 2026 (OVHcloud).
 
 | ID | Decision | Why |
 |---|---|---|
@@ -198,9 +198,11 @@ Differences from the specification, found in the images (`stable-11653`): they r
 on 8000; the bridge channel is SCTP, so no flow to port 9090. The token carries no email
 address: participants would have no use for it.
 
-Checked with the real images on a workstation: a guest cannot open a room; the main
+Checked with the real images on a workstation, the first two again on the deployed
+service: a guest cannot open a room; the main
 domain refuses a missing or forged token; a token of another room is refused; the
-organiser becomes room owner and the guest does not.
+organiser becomes room owner and the guest does not. On the deployed service, UDP 10000
+reaches the bridge from the Internet; no real call has been held yet.
 
 **Until the baseline is in enforce**, any pod could reach `jitsi-auth` with a forged
 identity header and sign in to a meeting: do not enable Jitsi for a client before phase 3.
@@ -299,6 +301,10 @@ deployment of the network baseline.
 13. **`ufw.service` active does not mean ufw filters** (27 December 2026). It is active on
     the stock Ubuntu image with `ENABLED=no`: the preflight and the `host-firewall` role
     read `/etc/ufw/ufw.conf`.
+14. **Jitsi health pages are closed by default** (27 December 2026). Prosody answers
+    `/health` with 403 to anything but localhost, so its probes are `exec`; Jicofo answers
+    404 without `JICOFO_ENABLE_HEALTH_CHECKS`. Either one kept `apps-extra` waiting on
+    the older revision: restart `kustomize-controller`, as the Deployment Guide says.
 
 ---
 
@@ -343,7 +349,7 @@ deployment of the network baseline.
   check after the first roll of `linux-aws`. It does not repair a node already booted
   on a newer series (an AMI built after the roll): the guard refuses, the newer
   `linux-image` is removed by hand, then reboot.
-- **Jitsi**: first deployment (QJ1-QJ7, AJ1-AJ11), media over the UDP `hostPort` first;
+- **Jitsi**: a real call, then QJ1-QJ7 and AJ1-AJ11;
   coturn (J7); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
