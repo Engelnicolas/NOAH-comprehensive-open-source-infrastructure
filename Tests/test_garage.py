@@ -1082,9 +1082,13 @@ class TestInfraOvh:
         assert "/ovh/ovh" in lock
 
     def test_the_instance_never_falls_back_to_the_default_group(self):
-        """Omitted, the platform applies `default`, open to the Internet."""
-        assert ("security_group_ids = [ovh_cloud_security_group.compute.id]"
-                in self._code("compute.tf"))
+        """null, the platform applies `default`, open to the Internet: only on
+        explicit request, and with a warning."""
+        assert ("security_group_ids = var.use_default_security_group ? null : "
+                "[ovh_cloud_security_group.compute[0].id]" in self._code("compute.tf"))
+        block = self._code("variables.tf").split('variable "use_default_security_group"')[1]
+        assert "default     = false" in block.split("\nvariable ")[0]
+        assert 'check "own_security_group"' in self._code("security.tf")
 
     def test_a_republished_image_cannot_wipe_the_disk(self):
         assert "ignore_changes = [image_id]" in self._code("compute.tf")

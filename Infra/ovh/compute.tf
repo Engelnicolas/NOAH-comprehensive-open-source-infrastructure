@@ -39,9 +39,9 @@ resource "ovh_cloud_instance" "compute" {
   image_id     = local.image_id
   ssh_key_name = ovh_cloud_ssh_key.compute.name
 
-  # NEVER omit this: the platform would apply the project's `default` group,
-  # which is open to the Internet (security.tf).
-  security_group_ids = [ovh_cloud_security_group.compute.id]
+  # null lets the platform apply the project's `default` group, which is open
+  # to the Internet: only on explicit request (security.tf).
+  security_group_ids = var.use_default_security_group ? null : [ovh_cloud_security_group.compute[0].id]
 
   networks = [{ auto_assign_public_ip = true }]
 

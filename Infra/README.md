@@ -269,6 +269,10 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 - **Have OVHcloud support lift the port 25 restriction BEFORE the first apply**,
   even without mail: while a project carries it, the API refuses every security
   group change (`SMTPPort25Restricted`, 403, seen on 27 December 2026).
+  For a short test without waiting, `export TF_VAR_use_default_security_group=true`
+  uses the project's open `default` group: the host firewall is then the only
+  filter, and SSH is exposed until the bootstrap installs it. Unset it and
+  apply again once the restriction is lifted.
 - **`destroy` releases the public address for good**; `power stopped` keeps it.
 - `operator_cidr` is IPv4 only, like the host firewall.
 

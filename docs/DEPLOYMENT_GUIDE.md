@@ -247,7 +247,8 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
 
 0. **Ask OVHcloud support to lift the outbound port 25 restriction of the project.** While
    it is in place, the API refuses to create a security group and step 1 stops with
-   `SMTPPort25Restricted`.
+   `SMTPPort25Restricted`. Test-only way around, with an open group:
+   [`Infra/README.md`](../Infra/README.md#using-infraovh).
 1. **Create the instance** with OpenTofu, in an existing Public Cloud project (billed by
    OVHcloud; credentials and details in
    [`Infra/README.md`](../Infra/README.md#using-infraovh)):

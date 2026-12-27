@@ -38,5 +38,5 @@ output "compute_public_ip" {
 
 output "default_egress_rules" {
   description = "Egress rules the platform added to the group by itself. Check that TCP 25 is covered before counting on outbound mail."
-  value       = ovh_cloud_security_group.compute.current_state.default_rules
+  value       = one(ovh_cloud_security_group.compute[*].current_state.default_rules)
 }

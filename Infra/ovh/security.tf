@@ -40,7 +40,17 @@ locals {
   )
 }
 
+# A warning on every plan and apply, not a refusal.
+check "own_security_group" {
+  assert {
+    condition     = !var.use_default_security_group
+    error_message = "The instance uses the project's `default` security group, open to the Internet: SSH is exposed until the host firewall is installed, and that firewall is then the only filter. Test only."
+  }
+}
+
 resource "ovh_cloud_security_group" "compute" {
+  count = var.use_default_security_group ? 0 : 1
+
   service_name = var.project_id
   region       = var.region
   name         = local.compute_name

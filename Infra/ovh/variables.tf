@@ -56,6 +56,12 @@ variable "mail_enabled" {
   default     = true
 }
 
+variable "use_default_security_group" {
+  description = "Fall back to the project's `default` group, OPEN to the Internet, leaving the nftables host firewall alone in front of the node. For a short test while OVHcloud refuses security group changes (SMTPPort25Restricted). Never with real data."
+  type        = bool
+  default     = false
+}
+
 variable "mail_ptr_domain" {
   description = "Reverse DNS name of the public address, e.g. mail.example.com. Supplied by `noah garage infra` once its A record resolves to the instance; empty leaves the reverse DNS untouched."
   type        = string
