@@ -1,5 +1,5 @@
 ---
-# nextcloud (always reconciled by gitops/apps-extra/).
+# nextcloud, listed only when Nextcloud is (`setup gitops`).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

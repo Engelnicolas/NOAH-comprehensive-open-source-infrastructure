@@ -99,7 +99,7 @@ from Scripts.security.security_manager import BACKUP_APPS  # type: ignore
 from Scripts.security.security_manager import NoahSecurityManager as SecretManager
 from Scripts.utils.config_loader import ConfigLoader
 
-VERSION = "0.9.0"
+VERSION = "1.0"
 DEFAULT_DOMAIN = os.environ.get('NOAH_DOMAIN', '')
 
 
@@ -1218,23 +1218,26 @@ def reset(force):
                    '${NODE_PUBLIC_IP}. Defaults to compute_node.public_ip in '
                    'Infra/aws/infra-inventory.json when that file exists (a '
                    'different value is refused), else to the canonical store.')
-@click.option('--with-stalwart/--without-stalwart', 'with_stalwart', default=True,
-              show_default=True,
-              help='Deploy the Stalwart mail server (on by default; sending outside '
-                   'needs outbound TCP 25 and a PTR record on the node). Not sticky — '
-                   'a later run with --without-stalwart removes it from the '
-                   'reconciliation graph again.')
+@click.option('--profile', type=click.Choice(['minimal', 'full']), default=None,
+              help='minimal: network and identity only. full: Nextcloud, Stalwart '
+                   '(mail) and Jitsi (video) too. The --with/--without options below '
+                   'adjust it. Without either, the current choice is kept.')
+@click.option('--with-nextcloud/--without-nextcloud', 'with_nextcloud', default=None,
+              help='Deploy Nextcloud (files).')
+@click.option('--with-stalwart/--without-stalwart', 'with_stalwart', default=None,
+              help='Deploy the Stalwart mail server (sending outside needs outbound '
+                   'TCP 25 and a PTR record on the node).')
 @click.option('--with-jitsi/--without-jitsi', 'with_jitsi', default=None,
               help='Deploy Jitsi Meet at meet.<domain>, organisers signing in through '
-                   'Authentik (off in the repository; needs inbound UDP 10000). '
-                   'Without the option, the current choice is kept.')
+                   'Authentik (needs inbound UDP 10000).')
 @click.option('--with-backups/--without-backups', 'with_backups', default=None,
               help='Back up the databases, files and mail to Garage every day. '
                    'Default: on as soon as `garage provision` has run.')
 @click.pass_context
-def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
+def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_jitsi,
+           with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
-    from Scripts.gitops.gitops_init import setup_gitops
+    from Scripts.gitops.gitops_init import PROFILES, app_enabled, setup_gitops
     from Scripts.security.canonical_store import get_canonical_store
 
     project_root = Path(__file__).parent
@@ -1257,9 +1260,7 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
     click.echo(f"  Domain  : {domain}")
     click.echo(f"  Node IP : {node_ip or '(none — ${NODE_PUBLIC_IP} left unsubstituted)'}")
     click.echo(f"  GitOps  : {project_root / 'gitops'}")
-    click.echo(f"  Stalwart: {'enabled (--without-stalwart to leave mail out)' if with_stalwart else 'disabled'}")
-    if with_jitsi is not None:
-        click.echo(f"  Jitsi   : {'enabled' if with_jitsi else 'disabled'}")
+    click.echo(f"  Profile : {profile or '(none — current choice kept)'}")
     backups = {True: 'enabled', False: 'disabled', None: 'enabled if Garage is provisioned'}
     click.echo(f"  Backups : {backups[with_backups]}")
     click.echo("")
@@ -1273,6 +1274,8 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
             with_stalwart=with_stalwart,
             with_jitsi=with_jitsi,
             with_backups=with_backups,
+            with_nextcloud=with_nextcloud,
+            profile=profile,
         )
     except Exception as e:
         print_status(f"[ERROR] {e}", "ERROR")
@@ -1280,6 +1283,8 @@ def gitops(ctx, domain, node_ip, with_stalwart, with_jitsi, with_backups):
 
     click.echo("")
     click.echo("✅ GitOps directory ready.")
+    apps = [app for app in PROFILES['full'] if app_enabled(project_root / 'gitops', app)]
+    click.echo(f"  Applications: network and identity{''.join(f', {app}' for app in apps)}")
     click.echo("")
 
     # Auto-detect the current branch so the suggested commands match this

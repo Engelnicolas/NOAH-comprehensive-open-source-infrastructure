@@ -78,11 +78,16 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Authentik** | SSO, OIDC and forward-auth provider | chart ≥ 2026.8.5 |
 | **Headlamp** | Kubernetes dashboard, OIDC | chart ≥ 0.46.0 |
 | **Hubble UI** | Live network flows, forward-auth | with Cilium |
-| **Nextcloud** | File sync and share, OIDC | chart ≥ 9.4.4 |
-| **Stalwart** | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
-| **Jitsi Meet** | Video meetings, opt-in | stable-11653 |
+| **Nextcloud** *(optional)* | File sync and share, OIDC | chart ≥ 9.4.4 |
+| **Stalwart** *(optional)* | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
+| **Jitsi Meet** *(optional)* | Video meetings | stable-11653 |
 | **coturn** | Relay of Jitsi for networks that block UDP | 4.19.2 |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
+
+Two profiles: `setup gitops --profile minimal` deploys the network and identity layer only,
+`--profile full` adds the three optional applications. `--with-<app>` and `--without-<app>`
+(`nextcloud`, `stalwart`, `jitsi`) adjust either one:
+[Choose a profile](docs/DEPLOYMENT_GUIDE.md#choose-a-profile).
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
 own. Where each version is pinned: [`.claude/CLAUDE.md`](.claude/CLAUDE.md#where-versions-are-pinned).
@@ -113,7 +118,7 @@ python3 noah.py garage provision --from-infra Infra/aws/infra-inventory.json
 python3 noah.py cluster preflight --node <node-ip> --node-ip <node-public-ip>
 
 # 4-6. Cluster (on an existing host, start here)
-python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip>
+python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip> --profile full   # or minimal
 git add gitops/ && git commit -m "chore: configure domain" && git push
 GITHUB_TOKEN=<token> python3 noah.py cluster bootstrap --operator-cidr <your-ip>/32
 python3 noah.py cluster verify              # 15 to 45 minutes
@@ -135,9 +140,9 @@ python3 noah.py password show-password      # Authentik admin: akadmin
 | Nextcloud | `https://nextcloud.<domain>` | Log in with Authentik, or local `admin` |
 | Stalwart | `https://mail.<domain>/account/` | your Authentik email address → Authentik |
 | Stalwart console | `https://mail.<domain>/admin/` | Authentik, or break-glass `admin` |
-| Jitsi Meet *(opt-in)* | `https://meet.<domain>/<room>` | Authentik to organise; guests need no account |
+| Jitsi Meet | `https://meet.<domain>/<room>` | Authentik to organise; guests need no account |
 
-**Mail is on by default** (`setup gitops --without-stalwart` leaves it out). In Stalwart a user's mailbox
+In Stalwart a user's mailbox
 is their Authentik email, so give people a `<name>@<domain>` address in Authentik. Sending
 to the outside world from AWS or OVHcloud needs the provider to lift its outbound port 25 block; see
 [Mail prerequisites](docs/DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).

@@ -97,15 +97,21 @@ def app_enabled(gitops_dir: Path, app: str) -> bool:
 
 
 # Every kustomization.yaml that lists an optional app, toggled together.
-# apps-extra carries the app and its pod policies; network-policies carries its
-# HOST policy (ports on the node), which must land in the same stage as the
+# apps-extra carries the app and its pod policies (network-policies for
+# Nextcloud); network-policies carries its HOST policy (ports on the node), which must land in the same stage as the
 # other host policy, never before it (DESIGN.md F10).
 _TOGGLED_KUSTOMIZATIONS = ("apps-extra", "network-policies")
+
+#: Applications each profile lists (DESIGN.md D20). The network and identity
+#: layer (gitops/infrastructure/, gitops/apps/) is always deployed.
+PROFILES = {"minimal": (), "full": ("nextcloud", "stalwart", "jitsi")}
+#: Optional applications whose data goes with their namespace (Jitsi has none).
+_STATEFUL_APPS = ("nextcloud", "stalwart")
 
 
 def _set_app_enabled(gitops_dir: Path, app: str, enabled: bool, print_status,
                      kustomizations: tuple[str, ...] = _TOGGLED_KUSTOMIZATIONS) -> None:
-    """Add or remove the entry of an optional app (stalwart, jitsi) in every
+    """Add or remove the entry of an optional app (nextcloud, stalwart, jitsi) in every
     kustomization that lists it.
 
     Only the Kustomization entries are toggled: the manifests under
@@ -137,15 +143,14 @@ def _set_app_enabled(gitops_dir: Path, app: str, enabled: bool, print_status,
         )
 
 
-def _set_backups(gitops_dir: Path, enabled: bool, with_stalwart: bool,
-                 print_status) -> None:
-    """List the backup of each application, or none. The backup of Stalwart
-    follows Stalwart: its namespace would not exist."""
+def _set_backups(gitops_dir: Path, enabled: bool, print_status) -> None:
+    """List the backup of each deployed application, or none: the namespace of
+    an application left out would not exist."""
     from Scripts.security.security_manager import BACKUP_APPS
 
     for app in BACKUP_APPS:
         _set_app_enabled(gitops_dir, f"backup/{app}",
-                         enabled and (app != "stalwart" or with_stalwart),
+                         enabled and (app == "authentik" or app_enabled(gitops_dir, app)),
                          print_status, kustomizations=("apps-extra",))
 
 
@@ -769,9 +774,11 @@ def setup_gitops(
     project_root: Path,
     print_status,
     node_public_ip: str | None = None,
-    with_stalwart: bool = True,
+    with_stalwart: bool | None = None,
     with_jitsi: bool | None = None,
     with_backups: bool | None = None,
+    with_nextcloud: bool | None = None,
+    profile: str | None = None,
 ) -> None:
     """
     Prepare the gitops/ subdirectory in-place: substitute domain, fill secrets,
@@ -782,12 +789,10 @@ def setup_gitops(
     Traefik's ingressEndpoint) is substituted too, so external-dns
     publishes DNS records pointing at the node's fixed public IP.
 
-    `with_stalwart` (on by default) puts the mail server in the Flux
-    reconciliation graph. It is not sticky: the kustomizations are rewritten to
-    match on every run, so a later run with it False removes Stalwart again.
-
-    `with_jitsi` does the same for the Jitsi Meet video service, which is off in
-    the repository; None leaves it as it is.
+    `profile` ("minimal" or "full") chooses the optional applications in the
+    Flux reconciliation graph; `with_nextcloud`, `with_stalwart` and `with_jitsi`
+    override it one by one. Where neither decides (None), the current choice is
+    kept, so a later run cannot add or prune an application by omission.
 
     `with_backups` lists the daily backups to Garage. None, the default, lists
     them as soon as `garage provision` has recorded where Garage is: without
@@ -807,9 +812,16 @@ def setup_gitops(
 
     # Toggle the opt-in apps before touching any *.enc.yaml, so a broken
     # gitops/ tree fails here rather than inside the plaintext window below.
-    _set_app_enabled(gitops_dir, "stalwart", with_stalwart, print_status)
-    if with_jitsi is not None:
-        _set_app_enabled(gitops_dir, "jitsi", with_jitsi, print_status)
+    choices = {"nextcloud": with_nextcloud, "stalwart": with_stalwart, "jitsi": with_jitsi}
+    for app, enabled in choices.items():
+        if enabled is None and profile:
+            enabled = app in PROFILES[profile]
+        if enabled is None:
+            continue
+        if app in _STATEFUL_APPS and not enabled and app_enabled(gitops_dir, app):
+            print_status(f"[WARN] {app.capitalize()} is left out: on a cluster that already "
+                         "runs it, pushing this change DELETES its data", "WARN")
+        _set_app_enabled(gitops_dir, app, enabled, print_status)
     if with_backups is not False:
         from Scripts.security.canonical_store import get_canonical_store
         garage_known = bool(get_canonical_store(project_root).get_garage_endpoint())
@@ -821,7 +833,7 @@ def setup_gitops(
         if not garage_known:
             print_status("[WARN] No Garage recorded: this deployment has NO BACKUP", "WARN")
         with_backups = garage_known
-    _set_backups(gitops_dir, with_backups, with_stalwart, print_status)
+    _set_backups(gitops_dir, with_backups, print_status)
 
     age_key_file = project_root / "Age" / "keys.txt"
 

@@ -11,16 +11,17 @@ changes, secrets, SSO, Garage, mail, recovery) see the [Operations Guide](OPERAT
 
 1. [Three targets](#three-targets)
 2. [Requirements](#requirements)
-3. [Prepare the workstation](#prepare-the-workstation)
-4. [Storage tier on AWS (steps 1 to 3)](#storage-tier-on-aws-steps-1-to-3)
-5. [A host outside AWS](#a-host-outside-aws)
-6. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
-7. [DNS configuration](#dns-configuration)
-8. [Accessing services](#accessing-services)
-9. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
-10. [Tearing down](#tearing-down)
-11. [Troubleshooting](#troubleshooting)
-12. [Validation checklist](#validation-checklist)
+3. [Choose a profile](#choose-a-profile)
+4. [Prepare the workstation](#prepare-the-workstation)
+5. [Storage tier on AWS (steps 1 to 3)](#storage-tier-on-aws-steps-1-to-3)
+6. [A host outside AWS](#a-host-outside-aws)
+7. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
+8. [DNS configuration](#dns-configuration)
+9. [Accessing services](#accessing-services)
+10. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
+11. [Tearing down](#tearing-down)
+12. [Troubleshooting](#troubleshooting)
+13. [Validation checklist](#validation-checklist)
 
 ---
 
@@ -91,6 +92,30 @@ disk (two, mirrored, in production), GA kernel (never HWE: ZFS must keep up with
   `gh auth token` works.
 - For the AWS target, **AWS credentials**: `aws login` (short-lived, preferred) or
   `noah garage admin set-cloud`, which files keys in the Garage administration store.
+
+---
+
+## Choose a profile
+
+| | `--profile minimal` | `--profile full` |
+|---|---|---|
+| Network: Cilium, Hubble, Traefik, cert-manager, external-dns | yes | yes |
+| Identity: Authentik, Headlamp | yes | yes |
+| Nextcloud, Stalwart (mail), Jitsi (video) | no | yes |
+
+Adjust either one with `--with-<app>` or `--without-<app>`: `--profile minimal
+--with-nextcloud`, for example. Decide **before step 1**, because the machine's ports follow:
+
+| Application | Ports, before `garage infra apply` |
+|---|---|
+| Stalwart | open by default; `export TF_VAR_mail_enabled=false` when left out |
+| Jitsi | closed by default; `export TF_VAR_meet_enabled=true` when deployed |
+
+- The choice is kept: a later `setup gitops` without these options changes nothing.
+- **Leaving out an application that already runs deletes its data** once pushed: Flux
+  removes its namespace. Take a backup first.
+- Without Stalwart, Authentik and Nextcloud send no email (password recovery,
+  notifications) until another SMTP server is set.
 
 ---
 
@@ -295,7 +320,7 @@ Certificates use DNS-01, which needs no inbound connection: they are issued even
 ### Step 4: GitOps tree
 
 ```bash
-python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip>
+python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip> --profile full   # or minimal
 git add gitops/ && git commit -m "chore: configure domain" && git push origin main
 ```
 
@@ -306,8 +331,8 @@ On AWS, omit `--node-ip`: while `Infra/aws/infra-inventory.json` exists, `setup 
 takes `compute_node.public_ip` from it and refuses a different `--node-ip`. Every
 `garage infra apply` after a `destroy` allocates a new Elastic IP, and the canonical
 store still holds the old, released one. On an existing host, `--node-ip` can be
-omitted on later runs (the recorded value is reused). Stalwart is included; add
-`--without-stalwart` to leave mail out.
+omitted on later runs (the recorded value is reused). For `--profile`, see
+[Choose a profile](#choose-a-profile).
 
 Application secrets are **not** written into `gitops/`; they are delivered at step 5.
 Flux reads the pushed repository, so the commit must be on the branch it tracks.
@@ -427,7 +452,7 @@ errors.
 | Nextcloud | `https://nextcloud.your-domain.com` | "Log in with Authentik", or local `admin` |
 | Stalwart | `https://mail.your-domain.com/account/` | your Authentik email → Authentik |
 | Stalwart console | `https://mail.your-domain.com/admin/` | Authentik, or break-glass `admin` (`secrets canonical --show`, service `stalwart`) |
-| Jitsi Meet *(opt-in, `--with-jitsi`)* | `https://meet.your-domain.com/<room>` | Authentik to organise; guests need no account |
+| Jitsi Meet | `https://meet.your-domain.com/<room>` | Authentik to organise; guests need no account |
 
 The OIDC clients (Headlamp, Nextcloud, Stalwart) and the Hubble and Jitsi forward-auth proxies are
 **provisioned automatically** in Authentik during reconciliation. The Authentik admin's
@@ -437,16 +462,15 @@ email is `akadmin@your-domain.com`.
 
 ## Mail prerequisites (Stalwart)
 
-Stalwart is **deployed by default**. To leave it out, then push:
+Stalwart is part of the `full` profile. To leave it out, then push:
 
 ```bash
 python3 noah.py setup gitops --domain your-domain.com --without-stalwart
 git add gitops/ && git commit -m 'chore: leave Stalwart mail out' && git push
 ```
 
-The flag is **not sticky**: a later `setup gitops` without it puts Stalwart back in
-`gitops/apps-extra/kustomization.yaml`; with it, Flux prunes the namespace. Its manifests
-and secrets stay in place either way. Without Stalwart, also set
+Flux then prunes the namespace, mailboxes included. The manifests and secrets stay in
+place, and the choice is kept until `--with-stalwart` or `--profile full`. Without Stalwart, also set
 `TF_VAR_mail_enabled=false` so the mail ports stay closed.
 
 Delivering real mail needs three things no manifest can do:

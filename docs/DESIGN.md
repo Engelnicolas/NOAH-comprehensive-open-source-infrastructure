@@ -169,7 +169,7 @@ local traffic implicitly; `allow-host-to-pods.yaml` keeps kubelet probes working
 | **M1** | `postmaster@` and `abuse@` are Stalwart **mailing lists** delivering to `akadmin@` | RFC 5321 requires postmaster; DMARC sends its reports there. An alias on an account signed in through OIDC is undocumented (QM1); a list takes local recipients by address |
 | **M2** | DMARC `p=none` until AM1-AM3 pass, then `p=quarantine` in a separate commit | `quarantine` before any receiver has checked a signature bets deliverability on an unobserved setup |
 | **M3** | Every plan change bumps `noah/apply-plan-revision` and restates all fields of the changed object | Flux re-runs the Job only on a spec change; a partial upsert can reset fields |
-| **M4** | Stalwart is deployed by default (6 December 2026): `setup gitops --without-stalwart` and `TF_VAR_mail_enabled=false` leave it out; the PTR (`mail_ptr_domain`) stays on request | Mail is part of the platform, and the in-cluster notification relay works without outbound 25 or a PTR; the PTR cannot be a default, AWS refuses it until the A record resolves |
+| **M4** | Stalwart is deployed by default (6 December 2026; since D20, part of the `full` profile): `setup gitops --without-stalwart` and `TF_VAR_mail_enabled=false` leave it out; the PTR (`mail_ptr_domain`) stays on request | Mail is part of the platform, and the in-cluster notification relay works without outbound 25 or a PTR; the PTR cannot be a default, AWS refuses it until the A record resolves |
 | **M5** | MTA-STS in `testing` mode (6 December 2026): Stalwart serves the policy at `mta-sts.<domain>` through an Ingress exposing that one path; TLS-RPT reports go to `postmaster@`; `mail.<domain>` carries its own SPF (`a -all`) for the EHLO identity | `enforce` before any TLS report has been read would bet inbound mail on an unobserved setup, as M2 does for DMARC; reusing Stalwart's generated policy keeps the MX list in one place |
 
 SPF `v=spf1 mx -all` and DKIM selector `stalwart` (RSA 2048, `relaxed/relaxed`) were
@@ -188,7 +188,7 @@ acceptance criteria (AJ) and the open questions (QJ). Built and first deployed o
 |---|---|---|
 | **J1** | Jitsi Meet | Closest to Google Meet; Apache 2.0; no state without recording |
 | **J2** | Own manifests, not the community chart | The chart exposes the bridge through `NodePort` or `LoadBalancer`, which NOAH refuses (test T5) |
-| **J3** | Opt-in: `setup gitops --with-jitsi`, `TF_VAR_meet_enabled=true`. Without the option, `setup gitops` keeps the current choice | Off until AJ1-AJ11 pass |
+| **J3** | Opt-in: `setup gitops --with-jitsi` or `--profile full` (D20), `TF_VAR_meet_enabled=true` | Off until AJ1-AJ11 pass |
 | **J4** | Media on `hostPort` UDP 10000, announced as `${NODE_PUBLIC_IP}` | Same model as Traefik and Stalwart; first UDP `hostPort` of the project (QJ2) |
 | **J5** | No third party at run time: no STUN server, no Gravatar, calls between two people stay on the bridge; no pod may reach `world` | A third party that sees participants' addresses is in the path |
 | **J6** | Organisers sign in through Authentik (forward-auth); `jitsi-auth` signs a token for one room and one hour; guests join by link once an organiser has opened the room | Same accounts and session as Nextcloud and mail. No LDAP: Jitsi would ask for the password itself, which bypasses Authentik's session and second factor |
@@ -251,6 +251,7 @@ From `../Specs/carte-etat-noah.md`, which remains the reference.
 | **D10** | Self-hosted DNS (PowerDNS, RFC 2136): deferred, Cloudflare kept |
 | **D13** | Production: three Garage nodes, replication factor 3 |
 | **D19** | GitHub kept; a Git mirror in Garage instead of a self-hosted forge (deferred) |
+| **D20** | *27 December 2026, decided here.* Network and identity are mandatory; Nextcloud, Stalwart and Jitsi are optional. `setup gitops --profile minimal` lists none, `full` lists all three, `--with/--without` adjust. Without an option the current choice is **kept** (Stalwart used to come back at each run): an omission must neither add nor prune an application. `apps-extra` always lists `anchor.yaml`, because kustomize refuses an empty list. Built with kustomize, not yet deployed in the minimal profile |
 
 ---
 

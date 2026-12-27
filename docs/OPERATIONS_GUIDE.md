@@ -59,9 +59,9 @@ gitops/
 │   ├── headlamp/               # cluster UI (OIDC via Authentik)
 │   └── cilium-auth/            # Cilium GUI (Hubble UI) ingress + Authentik forward-auth
 ├── apps-extra/
-│   ├── nextcloud/              # file sync & share (OIDC via Authentik)
-│   ├── jitsi/                  # video meetings (Jitsi Meet) — opt-in
-│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — on by default, see below
+│   ├── nextcloud/              # file sync & share (OIDC via Authentik) — optional
+│   ├── jitsi/                  # video meetings (Jitsi Meet) — optional
+│   └── stalwart/               # mail server (SMTP/IMAP/JMAP) — optional
 └── network-policies/           # default-deny + allows, applied last (see Network baseline)
 ```
 
@@ -73,16 +73,16 @@ The Flux reconciliation root lives at the repo root in `clusters/production/`
 external-dns → cert-manager → cilium → traefik
             → authentik → cilium-auth
                         → headlamp
-                        → apps-extra (nextcloud, stalwart when opted in)
+                        → apps-extra (nextcloud, stalwart, jitsi: those chosen)
                                     → network-policies (always last)
 ```
 
-Jitsi is opt-in: `setup gitops --with-jitsi` lists it, see [Video meetings](#video-meetings-jitsi).
-Stalwart is the one component of a default install that can be left out: it is listed in
-`gitops/apps-extra/kustomization.yaml` unless `setup gitops` is run with
-`--without-stalwart`. Because `apps-extra` reconciles with `prune: true`, that
-flag deletes the `stalwart` namespace and everything in it. Its manifests and
-its entries in the canonical secrets store are untouched either way.
+Nextcloud, Stalwart and Jitsi are optional: `setup gitops --profile minimal|full`, adjusted
+by `--with-<app>` / `--without-<app>`, lists them in `gitops/apps-extra/kustomization.yaml`
+(see [Choose a profile](DEPLOYMENT_GUIDE.md#choose-a-profile)). To add one to a running
+cluster: `setup gitops --with-<app>`, `secrets apply`, then push. Because `apps-extra` reconciles with `prune: true`,
+**leaving one out deletes its namespace and everything in it**. Its manifests and its
+entries in the canonical secrets store are untouched either way.
 
 ---
 
@@ -339,7 +339,7 @@ Nothing alerts on a failed backup: check with `backup list`.
 
 ## Mail (Stalwart)
 
-Stalwart is on by default (`setup gitops --without-stalwart` leaves it out); first-time prerequisites (ports,
+Stalwart is optional (`setup gitops --with-stalwart`); first-time prerequisites (ports,
 PTR, outbound 25, the one restart) are in the
 [Deployment Guide](DEPLOYMENT_GUIDE.md#mail-prerequisites-stalwart).
 
@@ -434,7 +434,7 @@ what makes mail Authentik sends to a user land in their mailbox. Consequences:
 
 ## Video meetings (Jitsi)
 
-Off by default. To enable it on a running cluster:
+Part of the `full` profile. To enable it on a running cluster:
 
 ```bash
 python3 noah.py setup gitops --domain your-domain.com --with-jitsi
@@ -751,7 +751,7 @@ it is idempotent and there is no manual Authentik step. The bootstrap admin is
 | Hubble UI | forward-auth (proxy provider) | `cilium-proxy` | defined in `gitops/apps/cilium-auth/`; Hubble's own ingress is disabled; everything is served `Cache-Control: no-cache`: the browser checks its copy before each use, so an expired session always comes back to the sign-in page |
 | Nextcloud | OIDC, confidential (`user_oidc`) | `nextcloud-oidc` | local `admin` stays as break-glass |
 | Stalwart | OIDC, **public** (PKCE) | `stalwart-oidc` | web interface callbacks `/admin/oauth/callback` and `/account/oauth/callback`; tokens also accepted over IMAP/SMTP (OAUTHBEARER) and JMAP |
-| Jitsi *(opt-in)* | forward-auth (proxy provider) on `/auth/login` only | `jitsi-proxy` | `jitsi-auth` turns the session into a Jitsi token; guests do not sign in |
+| Jitsi | forward-auth (proxy provider) on `/auth/login` only | `jitsi-proxy` | `jitsi-auth` turns the session into a Jitsi token; guests do not sign in |
 
 The Nextcloud provisioning Job also creates an Authentik group `admin` holding `akadmin`;
 Nextcloud maps the `groups` claim, so its members are Nextcloud administrators. Stalwart

@@ -140,18 +140,21 @@ class TestToggle:
         (tmp_path / "apps-extra/kustomization.yaml").write_text("resources:\n  - nextcloud\n  - stalwart\n")
         return tmp_path
 
-    def test_backup_of_stalwart_follows_stalwart(self, tree):
-        gitops_init._set_backups(tree, True, True, lambda *a: None)
+    def test_backups_follow_their_application(self, tree):
+        def silent(*a): pass
+        gitops_init._set_backups(tree, True, silent)
         assert self.listed(tree)[2:] == [f"backup/{app}" for app in BACKUP_APPS]
-        gitops_init._set_backups(tree, True, False, lambda *a: None)
-        assert self.listed(tree)[2:] == ["backup/authentik", "backup/nextcloud"]
-        gitops_init._set_backups(tree, False, True, lambda *a: None)
+        gitops_init._set_backups(tree, False, silent)
         assert self.listed(tree) == ["nextcloud", "stalwart"]
+        for app in ("nextcloud", "stalwart"):
+            gitops_init._set_app_enabled(tree, app, False, silent, ("apps-extra",))
+        gitops_init._set_backups(tree, True, silent)
+        assert self.listed(tree) == ["backup/authentik"]
 
     def setup(self, root, endpoint, **options):
         for name in ("apps-extra", "network-policies"):
             (root / "gitops" / name).mkdir(parents=True)
-            (root / "gitops" / name / "kustomization.yaml").write_text("resources:\n  - stalwart\n")
+            (root / "gitops" / name / "kustomization.yaml").write_text("resources:\n  - nextcloud\n  - stalwart\n")
         store = MagicMock()
         store.get_garage_endpoint.return_value = endpoint
         with patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \

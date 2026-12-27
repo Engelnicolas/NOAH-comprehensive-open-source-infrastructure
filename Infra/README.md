@@ -134,12 +134,12 @@ When no credentials were filed with `garage admin set-cloud`, the AWS provider
 falls back to the standard credential chain (`AWS_PROFILE`, `aws login`, …).
 
 **Mail.** `mail_enabled` opens 25/465/587/143/993 on the compute node for
-Stalwart, deployed by default (on; set it false with `--without-stalwart`), and
+Stalwart (on; set it false when Stalwart is left out), and
 `mail_ptr_domain` sets the reverse DNS of the Elastic IP (empty by default) —
 see the Deployment Guide, *Mail prerequisites*.
 
 **Video.** `meet_enabled` (off) opens UDP 10000 and TCP 5349 for Jitsi Meet, with
-`setup gitops --with-jitsi`.
+`setup gitops --with-jitsi` or `--profile full`.
 
 **Resource descriptions must stay in the EC2 character set**
 (`a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*`). An em dash or a `§` in a security group

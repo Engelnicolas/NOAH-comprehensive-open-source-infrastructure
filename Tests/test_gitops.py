@@ -341,7 +341,7 @@ class TestSetupGitopsInPlace:
     records the node IP in the canonical store, then SOPS-encrypts. SOPS, the
     canonical store and secret generation are mocked."""
 
-    def _run(self, project_root, node_public_ip=None, with_stalwart=True):
+    def _run(self, project_root, node_public_ip=None, **choices):
         from Scripts.gitops import gitops_init
 
         hr_dir = project_root / "gitops" / "infrastructure" / "traefik"
@@ -352,19 +352,20 @@ class TestSetupGitopsInPlace:
             "ip: ${NODE_PUBLIC_IP}\n"
         )
 
-        # setup_gitops toggles the Stalwart entry here.
+        # setup_gitops toggles the optional applications here.
         extra_dir = project_root / "gitops" / "apps-extra"
         extra_dir.mkdir(parents=True)
         (extra_dir / "kustomization.yaml").write_text(
-            "---\nkind: Kustomization\nresources:\n  - nextcloud\n"
+            "---\nkind: Kustomization\nresources:\n  - anchor.yaml\n  - nextcloud\n  - stalwart\n"
         )
-        # ... and here, for the mail host policy (F10).
+        # ... and here, for their policies (F10).
         policies_dir = project_root / "gitops" / "network-policies"
         policies_dir.mkdir(parents=True)
         (policies_dir / "kustomization.yaml").write_text(
-            "---\nkind: Kustomization\nresources:\n  - host.yaml\n"
+            "---\nkind: Kustomization\nresources:\n  - host.yaml\n  - nextcloud\n  - stalwart\n"
         )
 
+        self.messages = []
         store = MagicMock()
         store.get_cluster_domain.return_value = None
         store.get_node_public_ip.return_value = None
@@ -378,9 +379,9 @@ class TestSetupGitopsInPlace:
             gitops_init.setup_gitops(
                 domain=DOMAIN,
                 project_root=project_root,
-                print_status=_noop_print_status,
+                print_status=lambda message, *a: self.messages.append(message),
                 node_public_ip=node_public_ip,
-                with_stalwart=with_stalwart,
+                **choices,
             )
         return hr, store
 
@@ -389,13 +390,26 @@ class TestSetupGitopsInPlace:
             (project_root / "gitops" / "apps-extra" / "kustomization.yaml").read_text()
         )["resources"]
 
-    def test_stalwart_is_present_by_default(self, project_root):
-        self._run(project_root)
-        assert self._apps_extra_resources(project_root) == ["nextcloud", "stalwart"]
+    @pytest.mark.parametrize("choices, expected", (
+        ({}, ["nextcloud", "stalwart"]),                      # current choice kept
+        ({"with_stalwart": False}, ["nextcloud"]),
+        ({"profile": "minimal"}, []),
+        ({"profile": "full"}, ["nextcloud", "stalwart", "jitsi"]),
+        ({"profile": "minimal", "with_nextcloud": True}, ["nextcloud"]),
+        ({"profile": "full", "with_stalwart": False}, ["nextcloud", "jitsi"]),
+    ))
+    def test_profile_and_options_choose_the_applications(self, project_root, choices, expected):
+        self._run(project_root, **choices)
+        assert self._apps_extra_resources(project_root) == ["anchor.yaml", *expected]
+        policies = yaml.safe_load(
+            (project_root / "gitops/network-policies/kustomization.yaml").read_text())["resources"]
+        assert policies == ["host.yaml", *expected]
 
-    def test_without_stalwart_removes_it_from_the_reconciliation_graph(self, project_root):
-        self._run(project_root, with_stalwart=False)
-        assert self._apps_extra_resources(project_root) == ["nextcloud"]
+    @pytest.mark.parametrize("choices, warned", (
+        ({}, 0), ({"profile": "full"}, 0), ({"profile": "minimal"}, 2)))
+    def test_leaving_out_an_application_with_data_warns(self, project_root, choices, warned):
+        self._run(project_root, **choices)
+        assert sum("DELETES its data" in m for m in self.messages) == warned
 
     def test_leaves_domain_placeholder_for_flux(self, project_root):
         hr, _ = self._run(project_root)
@@ -589,12 +603,10 @@ def test_sops_encrypt_integration(project_root, tmp_path):
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-# Reconciled by default and listed in the committed Kustomization. Stalwart can
-# be left out (`setup gitops --without-stalwart`), but is on by default.
-APPS_EXTRA = ('nextcloud',)
-OPTIONAL_APPS_EXTRA = ('stalwart',)
-# In the repository but listed only by `setup gitops --with-jitsi` (J3).
+# Listed in the committed Kustomization; `setup gitops --profile` changes it (D20).
+APPS_EXTRA = ('nextcloud', 'stalwart')
 OPT_IN_APPS_EXTRA = ('jitsi',)
+ANCHOR = 'anchor.yaml'
 # Not an application: listed per application once Garage is provisioned.
 BACKUPS = 'backup'
 
@@ -607,7 +619,7 @@ class TestAppsExtraWiring:
     def test_kustomization_lists_exactly_the_default_apps(self):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
         assert sorted(e for e in set(listed) - set(OPT_IN_APPS_EXTRA) if not e.startswith(f'{BACKUPS}/')) == sorted(
-            APPS_EXTRA + OPTIONAL_APPS_EXTRA)
+            (ANCHOR, *APPS_EXTRA))
 
     def test_every_app_directory_is_default_or_optional(self):
         """Catches an app added to the manifests but wired into neither list."""
@@ -615,19 +627,14 @@ class TestAppsExtraWiring:
             p.name for p in (REPO_ROOT / 'gitops/apps-extra').iterdir()
             if p.is_dir() and not p.name.startswith('.')
         )
-        assert on_disk == sorted((*APPS_EXTRA, *OPTIONAL_APPS_EXTRA, *OPT_IN_APPS_EXTRA, BACKUPS))
+        assert on_disk == sorted((*APPS_EXTRA, *OPT_IN_APPS_EXTRA, BACKUPS))
 
     @pytest.mark.parametrize('app', APPS_EXTRA)
     def test_app_is_listed(self, app):
         listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
         assert app in listed
 
-    @pytest.mark.parametrize('app', OPTIONAL_APPS_EXTRA)
-    def test_optional_app_is_listed_by_default(self, app):
-        listed = _load_yaml(REPO_ROOT / 'gitops/apps-extra/kustomization.yaml')['resources']
-        assert app in listed
-
-    @pytest.mark.parametrize('app', APPS_EXTRA + OPTIONAL_APPS_EXTRA + OPT_IN_APPS_EXTRA)
+    @pytest.mark.parametrize('app', APPS_EXTRA + OPT_IN_APPS_EXTRA)
     def test_app_declares_its_own_namespace(self, app):
         ns = _load_yaml(REPO_ROOT / f'gitops/apps-extra/{app}/namespace.yaml')
         assert ns['kind'] == 'Namespace'

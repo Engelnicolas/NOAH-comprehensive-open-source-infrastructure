@@ -22,6 +22,8 @@ STALWART_HOST = BASELINE / 'stalwart/host-policy.yaml'
 # Jitsi is opt-in (J3): checked here whether listed or not.
 JITSI = REPO_ROOT / 'gitops/apps-extra/jitsi/networkpolicy.yaml'
 JITSI_HOST = BASELINE / 'jitsi/host-policy.yaml'
+# Listed only when Nextcloud is (D20).
+NEXTCLOUD = BASELINE / 'nextcloud/policy.yaml'
 # Listed once Garage is provisioned; its variable is checked in test_backup.py.
 BACKUP = REPO_ROOT / 'gitops/apps-extra/backup/common/networkpolicy.yaml'
 POLICY_KINDS = {'CiliumNetworkPolicy', 'CiliumClusterwideNetworkPolicy'}
@@ -53,7 +55,7 @@ def _baseline_files():
 
 def _policy_files():
     files = [f for f in _baseline_files() if f.suffix == '.yaml']
-    return files + [STALWART, STALWART_HOST, JITSI, JITSI_HOST]
+    return files + [NEXTCLOUD, STALWART, STALWART_HOST, JITSI, JITSI_HOST]
 
 
 def _all_policies():
@@ -100,10 +102,10 @@ class TestKustomizationWiring:
         listed = yaml.safe_load(
             (STALWART.parent / 'kustomization.yaml').read_text())['resources']
         assert STALWART.name in listed
-        # A policy in the (optional) stalwart namespace would fail the baseline.
+        # A policy in the namespace of an optional app would fail the baseline.
         for path in (f for f in _baseline_files() if f.suffix == '.yaml'):
             for doc in _docs(path):
-                assert doc['metadata'].get('namespace') != 'stalwart', path.name
+                assert doc['metadata'].get('namespace') not in ('nextcloud', 'stalwart', 'jitsi'), path.name
 
 
 class TestDefaultDeny:

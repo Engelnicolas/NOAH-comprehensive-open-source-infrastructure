@@ -23,7 +23,7 @@ A Python CLI (`noah.py`, Click) that builds a Kubernetes platform:
   out-of-band secrets; ZFS, Garage and the TLS proxy on the storage nodes; NAT.
 - **Everything on the cluster**: FluxCD reconciling `clusters/production/` and `gitops/`
   from this repository: Cilium, Traefik, cert-manager, external-dns, CoreDNS,
-  Authentik, Headlamp, Hubble UI, Nextcloud, Stalwart (on by default), Jitsi Meet (opt-in).
+  Authentik, Headlamp, Hubble UI, and three optional applications: Nextcloud, Stalwart, Jitsi Meet (DESIGN.md D20).
 - **Object storage**: Garage on separate machines, out of the cluster's reach.
 
 Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
@@ -38,7 +38,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 |---|---|
 | `noah.py` | every CLI command; Garage and `garage infra` (the OpenTofu wrapper) are defined inline |
 | `Scripts/cluster_create/` | `bootstrap_utils.py` (bootstrap, add-nodes), `preflight_utils.py` (host contract), `verify_utils.py`, `flux_utils.py` |
-| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, Stalwart and Jitsi toggles, templates of every out-of-band Secret (`render_app_secret_manifests`) |
+| `Scripts/gitops/gitops_init.py` | `setup gitops`: placeholder filling, profiles and toggles of the optional applications, templates of every out-of-band Secret (`render_app_secret_manifests`) |
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
@@ -73,7 +73,7 @@ python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflar
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
-python3 noah.py setup gitops --domain example.com --node-ip <ip> [--without-stalwart] [--with-jitsi]
+python3 noah.py setup gitops --domain example.com --node-ip <ip> [--profile minimal|full] [--with-<app>|--without-<app>]
 python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
 python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | destroy
@@ -209,8 +209,8 @@ badge at the top of the README).
   (CCNP with `nodeSelector`) belongs in `gitops/network-policies/` only: one landing alone,
   in an earlier stage, closes everything it does not open (TF10). Anything it opens must
   also be open in the nftables table `inet noah_host` (TF5). Stalwart's mail host policy
-  is toggled by `setup gitops [--without-stalwart]` in `network-policies/kustomization.yaml`
-  as well as `apps-extra/`; Jitsi's by `--with-jitsi`, the same way. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
+  is toggled by `setup gitops` in `network-policies/kustomization.yaml`
+  as well as `apps-extra/`; Jitsi's, and Nextcloud's pod policy, the same way. QH9, QH1, QH3, QH5, QH13 were checked in audit on AWS
   (6 December 2026, DESIGN.md open items). No HTTP rule in any policy while it is on: Envoy
   runs on the host, and the host firewall drops the pod's reply (deviation 9).
 - **Topology C** (machine behind a router): the public address must be fixed, the router

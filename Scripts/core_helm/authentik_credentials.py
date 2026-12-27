@@ -23,6 +23,7 @@ Extracted from noah.py to reduce main CLI size and improve reuse.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 # Module-level so the `except InsecureStoreError: raise` clauses below always
@@ -71,10 +72,13 @@ def get_admin_credentials(domain: str | None = None) -> tuple[list[dict[str, Any
     Behavior:
     - Falls back to the domain recorded by `setup gitops` when none is given;
       every ingress is host-based, so an IP alone cannot reach a service.
-    - Skips services whose password is absent from the store (not deployed).
+    - Skips services whose password is absent from the store, and optional
+      applications left out of the GitOps tree: their secrets are always generated.
     """
     try:
+        from Scripts.gitops.gitops_init import app_enabled
         from Scripts.security.canonical_store import get_canonical_store  # type: ignore
+        gitops_dir = Path(__file__).resolve().parents[2] / 'gitops'
         store = get_canonical_store()
         services = store.data.get('services', {})
         domain = domain or store.get_cluster_domain()
@@ -84,7 +88,7 @@ def get_admin_credentials(domain: str | None = None) -> tuple[list[dict[str, Any
         for service, store_key, subdomain, admin_username, email_local in _ADMIN_SERVICES:
             entry = services.get(service, {}).get(store_key)
             password = entry.get('value') if isinstance(entry, dict) else entry
-            if not password:
+            if not password or (service != 'authentik' and not app_enabled(gitops_dir, service)):
                 continue
             host = f"{subdomain}.{domain}" if domain else None
             credentials.append({
