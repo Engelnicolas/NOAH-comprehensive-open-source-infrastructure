@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# NOAH - Infra/ovh - one OVHcloud Public Cloud instance and its filtering.
+# NOAH - Infra/ovh - the OVHcloud compute node and, on request, the Garage tier.
 #
 # Same boundary as Infra/aws/ (Garage.md §16.1): machine lifecycle here,
-# machine contents in Ansible, a file as the only handover. No Garage tier yet
-# (DESIGN.md H3): without it there is NO BACKUP.
+# machine contents in Ansible, a file as the only handover. The Garage tier
+# (garage.tf) is off by default: without it there is NO BACKUP.
 #
 # Not created here, because no API call can bootstrap them: the OVHcloud
-# account, its payment method, the Public Cloud project and the first API
-# credentials.
+# account, its payment method, the Public Cloud projects, their attachment to a
+# vRack and the first API credentials.
 
 terraform {
   required_version = ">= 1.10.0"
@@ -53,6 +53,15 @@ terraform {
 # ovh`) or from ~/.ovh.conf, never from this configuration.
 provider "ovh" {
   endpoint = "ovh-eu"
+}
+
+# E1 - the storage project has its own credentials. Left null, they fall back to
+# those above, with a warning (garage.tf).
+provider "ovh" {
+  alias         = "storage"
+  endpoint      = "ovh-eu"
+  client_id     = var.garage_client_id
+  client_secret = var.garage_client_secret
 }
 
 locals {

@@ -19,6 +19,7 @@ all.
 | Field | On physical machines |
 |---|---|
 | `provider` | `baremetal` |
+| `egress` | `direct`: each machine has its own way out, nothing is routed through the compute node |
 | `compute_node.public_ip` | the node's real address |
 | `bastion` | **`null`** — the Garage nodes are reachable directly, so no ProxyJump is produced |
 | `garage_nodes[].public_ip` | the node's address on the administration segment |

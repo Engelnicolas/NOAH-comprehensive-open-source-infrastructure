@@ -464,6 +464,7 @@ def _write_inventory(root: Path, public_ip: str = INVENTORY_IP) -> None:
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({
         "provider": "aws",
+        "egress": "compute-node",
         "bastion": "noah-compute",
         "garage_cidr": "10.0.2.0/24",
         "compute_node": {"name": "noah-compute", "private_ip": "10.0.1.36",

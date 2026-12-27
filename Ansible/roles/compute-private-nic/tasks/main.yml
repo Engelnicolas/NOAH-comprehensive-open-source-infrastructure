@@ -1,0 +1,88 @@
+---
+# NOAH role: compute-private-nic
+#
+# Gives the compute node its address on the Garage segment when the provider
+# adds that interface to a machine already running: cloud-init only configures
+# the interfaces present at first boot. On an instance created with both, the
+# address is already there and nothing is done.
+#
+# Static address, NO gateway: a second default route would cut the public
+# address off. Only the new interface is touched; `netplan apply` would restart
+# the configuration of the public one under a live cluster.
+
+- name: Read the addresses of the node
+  command: ip -4 -o addr show
+  register: private_nic_addresses
+  changed_when: false
+
+- name: Configure the private interface
+  when: (' ' ~ compute_private_ip ~ '/') not in private_nic_addresses.stdout
+  block:
+    - name: Find the interface that has no address
+      # Hardware interfaces only (Cilium's have no `device`), the one of the
+      # default route excluded.
+      shell: |
+        set -euo pipefail
+        for path in /sys/class/net/*/device; do
+          nic="$(basename "$(dirname "$path")")"
+          [[ "$nic" == "{{ ansible_default_ipv4.interface }}" ]] && continue
+          [[ -z "$(ip -4 -o addr show dev "$nic")" ]] || continue
+          echo "$nic $(cat "/sys/class/net/$nic/address")"
+        done
+      args:
+        executable: /bin/bash
+      register: private_nic_found
+      changed_when: false
+
+    - name: Refuse to guess between interfaces
+      assert:
+        that: private_nic_found.stdout_lines | length == 1
+        fail_msg: >-
+          Expected exactly one hardware interface without an IPv4 address for
+          {{ compute_private_ip }}, found:
+          {{ private_nic_found.stdout_lines | join(', ') or 'none' }}.
+          Check that `garage infra apply` attached the private network.
+        quiet: true
+
+    - name: Write its netplan file
+      copy:
+        dest: /etc/netplan/60-noah-private.yaml
+        mode: "0600"
+        content: |
+          # Managed by NOAH - Ansible role compute-private-nic.
+          network:
+            version: 2
+            ethernets:
+              noah-private:
+                match:
+                  macaddress: "{{ private_nic_found.stdout.split()[1] }}"
+                dhcp4: false
+                dhcp6: false
+                accept-ra: false
+                optional: true
+                addresses:
+                  - "{{ compute_private_ip }}/{{ garage_cidr.split('/')[1] }}"
+
+    - name: Configure that interface alone
+      shell: |
+        set -euo pipefail
+        netplan generate
+        networkctl reload
+        ip link set {{ private_nic_found.stdout.split()[0] }} up
+        networkctl reconfigure {{ private_nic_found.stdout.split()[0] }}
+      args:
+        executable: /bin/bash
+
+    - name: Wait for the address
+      command: ip -4 -o addr show dev {{ private_nic_found.stdout.split()[0] }}
+      register: private_nic_address
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: (' ' ~ compute_private_ip ~ '/') in private_nic_address.stdout
+
+- name: Check there is a single default route
+  shell: ip -4 route show default | wc -l
+  register: private_nic_default_routes
+  changed_when: false
+  failed_when: private_nic_default_routes.stdout | trim != '1'

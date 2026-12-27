@@ -48,7 +48,7 @@ locals {
 check "own_security_group" {
   assert {
     condition     = !var.use_default_security_group
-    error_message = "The instance uses the project's `default` security group, open to the Internet: SSH is exposed until the host firewall is installed, and that firewall is then the only filter. Test only."
+    error_message = "The instances use the `default` security group of their project, open to all: on the compute node, SSH is exposed until the host firewall is installed, and that firewall is then the only filter. Test only."
   }
 }
 

@@ -38,12 +38,18 @@
 #
 # The play is skipped when the inventory has no compute_node group, which is
 # the case on physical machines where the whole question is moot.
-- name: NOAH Garage — phase 1, egress routing on the compute node
+#
+# With a provider gateway (garage_egress: managed-gateway, E3) there is nothing
+# to route: the compute node only needs its leg on the Garage segment.
+- name: NOAH Garage — phase 1, compute node on the Garage segment
   hosts: compute_node
   become: yes
   gather_facts: yes
   roles:
     - role: compute-nat
+      when: garage_egress | default('compute-node') == 'compute-node'
+    - role: compute-private-nic
+      when: garage_egress | default('compute-node') == 'managed-gateway'
 
 # ---------------------------------------------------------------------------
 # Phase 2 — storage foundation

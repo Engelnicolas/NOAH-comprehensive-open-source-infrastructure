@@ -1,5 +1,6 @@
 {
   "provider": "baremetal",
+  "egress": "direct",
   "compute_node": {
     "name": "noah-compute",
     "public_ip": "192.0.2.10",

@@ -102,6 +102,37 @@
       already (§16.3).
   when: not garage_data_device.startswith('/dev/disk/by-id/')
 
+# OVHcloud: the link carries the volume ID, but its prefix and length depend on
+# the bus of the flavor, so infra-inventory.json gives a pattern. Exactly one
+# whole disk must match: none or several is a refusal, never a guess.
+- name: Expand a data device pattern
+  shell: |
+    set -euo pipefail
+    shopt -s nullglob
+    disks="$(for link in {{ garage_data_device }}; do
+      case "$link" in *-part[0-9]*) continue ;; esac
+      echo "$(readlink -f "$link") $link"
+    done | sort -u -k1,1)"
+    count="$(grep -c . <<<"$disks" || true)"
+    if [[ "$count" != 1 ]]; then
+      echo "$count disk(s) match {{ garage_data_device }}" >&2
+      exit 1
+    fi
+    echo "$disks" | cut -d' ' -f2
+  args:
+    executable: /bin/bash
+  register: garage_data_device_match
+  changed_when: false
+  retries: 6
+  delay: 10
+  until: garage_data_device_match.rc == 0
+  when: "'*' in garage_data_device"
+
+- name: Use the disk the pattern designates
+  set_fact:
+    garage_data_device: "{{ garage_data_device_match.stdout | trim }}"
+  when: "'*' in garage_data_device"
+
 - name: Check the data device exists
   stat:
     path: "{{ garage_data_device }}"

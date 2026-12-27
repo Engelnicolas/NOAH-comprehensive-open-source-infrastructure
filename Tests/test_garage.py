@@ -86,6 +86,7 @@ def _infra(node_count=2, bastion="noah-compute-dev", public_ips=False, extra=Non
         nodes.append(node)
     data = {
         "provider": "aws",
+        "egress": "compute-node",
         "compute_node": {
             "name": "noah-compute-dev",
             "public_ip": "203.0.113.5",
@@ -707,12 +708,13 @@ class TestInfraInventory:
         decision (§16.3)."""
         from Scripts.garage.garage_deploy import GarageDeployError, load_infra_inventory
 
-        data = _infra()
-        del data["garage_cidr"]
-        path = tmp_path / "missing.json"
-        path.write_text(json.dumps(data))
-        with pytest.raises(GarageDeployError, match="never a missing one"):
-            load_infra_inventory(path)
+        for field in ("garage_cidr", "egress"):  # T23
+            data = _infra()
+            del data[field]
+            path = tmp_path / "missing.json"
+            path.write_text(json.dumps(data))
+            with pytest.raises(GarageDeployError, match="never a missing one"):
+                load_infra_inventory(path)
 
         ok = tmp_path / "null.json"
         ok.write_text(json.dumps(_infra(bastion=None, public_ips=True)))
@@ -1063,9 +1065,10 @@ class TestInfraAws:
 
 
 class TestInfraOvh:
-    """Infra/ovh/: one filtered compute node, no Garage tier (DESIGN.md H3)."""
+    """Infra/ovh/: one filtered compute node, Garage tier on request (H3, E1-E6).
+    Its behaviour is tested by `tofu test` (Infra/ovh/tests/)."""
 
-    FILES = ("main.tf", "variables.tf", "outputs.tf", "security.tf", "compute.tf")
+    FILES = ("main.tf", "variables.tf", "outputs.tf", "security.tf", "compute.tf", "garage.tf")
 
     def _code(self, name):
         return "\n".join(
@@ -1117,14 +1120,41 @@ class TestInfraOvh:
         for name in self.FILES:
             code = self._code(name)
             for word in ("random_password", "tls_private_key", "remote-exec",
-                         "local-exec", "user_data", "client_secret", "application_key"):
+                         "local-exec", "user_data", "application_key"):
                 assert word not in code, f"{name}: {word}"
+        # The storage key goes to the provider and nowhere else.
+        assert self._code("main.tf").count("client_secret") == 2  # argument, variable
+        for name in ("outputs.tf", "security.tf", "compute.tf", "garage.tf"):
+            assert "garage_client_secret" not in self._code(name).replace(
+                "File garage_client_id and garage_client_secret", "")
+
+    def test_every_garage_resource_is_in_the_storage_project(self):
+        """E1: one forgotten provider would put a volume within reach of the
+        compute project's key."""
+        import re as _re
+        blocks = _re.split(r"\n(?=(?:resource|data) )", self._code("garage.tf"))[1:]
+        assert len(blocks) >= 9
+        for block in blocks:
+            storage = '"compute"' not in block.splitlines()[0]
+            assert ("= ovh.storage" in block) is storage, block.splitlines()[0]
+            assert ("= var.garage_project_id" in block) is storage, block.splitlines()[0]
+
+    def test_the_compute_side_subnet_has_no_gateway(self):
+        block = self._code("garage.tf").split(
+            '"ovh_cloud_network_private_vrack_subnet" "compute"')[1].split("\nresource ")[0]
+        assert "gateway_ip " not in block.split("lifecycle")[0]
+        assert "postcondition" in block
+
+    @pytest.mark.parametrize("target", ["aws", "ovh"])
+    def test_t22_the_target_emits_its_egress_mode(self, target):
+        expected = {"aws": "compute-node", "ovh": "managed-gateway"}[target]
+        assert f'"{expected}"' in (REPO_ROOT / "Infra" / target / "outputs.tf").read_text()
 
     def test_garage_deploy_refuses_its_inventory(self, tmp_path):
         from Scripts.garage.garage_deploy import GarageDeployError, load_infra_inventory
         path = tmp_path / "infra-inventory.json"
         path.write_text(json.dumps({
-            "provider": "ovh", "bastion": None, "garage_cidr": None, "garage_nodes": [],
+            "provider": "ovh", "egress": None, "bastion": None, "garage_cidr": None, "garage_nodes": [],
             "compute_node": {"name": "noah-compute", "public_ip": "203.0.113.9",
                              "private_ip": None}}))
         with pytest.raises(GarageDeployError, match="no Garage node"):
@@ -1141,13 +1171,45 @@ class TestInfraOvhCli:
             result = CliRunner().invoke(noah.cli, ["garage", *args])
         return result, tofu
 
-    def test_node_count_is_sent_to_aws_only(self):
-        cidr = ("--operator-cidr", "203.0.113.7/32")
-        _, tofu = self._invoke("infra", "plan", *cidr)
+    CIDR = ("--operator-cidr", "203.0.113.7/32")
+
+    @staticmethod
+    def _repo(tmp_path, monkeypatch):
+        """The CLI refuses to run outside the repository root."""
+        for name in ("Scripts", "Ansible"):
+            (tmp_path / name).mkdir()
+        (tmp_path / "noah.py").touch()
+        monkeypatch.chdir(tmp_path)
+
+    def _ovh_inventory(self, tmp_path, nodes):
+        path = tmp_path / "Infra/ovh/infra-inventory.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"garage_nodes": [{}] * nodes}))
+
+    def test_node_count_defaults_per_target(self, tmp_path, monkeypatch):
+        self._repo(tmp_path, monkeypatch)
+        _, tofu = self._invoke("infra", "plan", *self.CIDR)
         assert "node_count=2" in tofu.call_args.args[2]
-        _, tofu = self._invoke("infra", "plan", "--target", "ovh", *cidr)
-        assert tofu.call_args.args[2] == ["-var", "operator_cidr=203.0.113.7/32"]
-        result, tofu = self._invoke("infra", "plan", "--target", "ovh", "--node-count", "2", *cidr)
+        _, tofu = self._invoke("infra", "plan", "--target", "ovh", *self.CIDR)
+        assert "node_count=0" in tofu.call_args.args[2]
+        _, tofu = self._invoke("infra", "plan", "--target", "ovh", "--node-count", "2", *self.CIDR)
+        assert "node_count=2" in tofu.call_args.args[2]
+
+    def test_an_ordinary_apply_keeps_the_garage_nodes(self, tmp_path, monkeypatch):
+        """Falling back to 0 would delete the volumes."""
+        self._repo(tmp_path, monkeypatch)
+        self._ovh_inventory(tmp_path, 3)
+        for command in (("apply",), ("power", "stopped")):
+            result, tofu = self._invoke("infra", *command, "--target", "ovh", *self.CIDR)
+            assert "node_count=3" in tofu.call_args.args[2]
+            assert "DELETE" not in result.output
+        result, _ = self._invoke("infra", "plan", "--target", "ovh", "--node-count", "0", *self.CIDR)
+        assert "DELETE" in result.output
+
+    def test_power_refuses_an_unknown_node_count(self, tmp_path, monkeypatch):
+        """`power` applies without a prompt."""
+        self._repo(tmp_path, monkeypatch)
+        result, tofu = self._invoke("infra", "power", "stopped", "--target", "ovh", *self.CIDR)
         assert result.exit_code != 0
         tofu.assert_not_called()
 
@@ -1208,10 +1270,115 @@ class TestInfraOvhCli:
         store = MagicMock()
         store.get_service_secrets.return_value = {"tofu_state_passphrase": "p"}
         store.data = {"services": {CLOUD_SERVICE: {"ovh": {
-            "client_id": "i", "client_secret": "s", "project_service": "f" * 32}}}}
+            "client_id": "i", "client_secret": "s", "project_service": "f" * 32,
+            "garage_client_id": "gi", "garage_client_secret": "gs",
+            "garage_project_service": "e" * 32}}}}
         assert tofu_environment(store, "ovh") == {
             "TF_VAR_state_passphrase": "p", "OVH_CLIENT_ID": "i",
-            "OVH_CLIENT_SECRET": "s", "TF_VAR_project_id": "f" * 32}
+            "OVH_CLIENT_SECRET": "s", "TF_VAR_project_id": "f" * 32,
+            "TF_VAR_garage_client_id": "gi", "TF_VAR_garage_client_secret": "gs",
+            "TF_VAR_garage_project_id": "e" * 32}
+
+
+class TestEgressMode:
+    """E3: the infrastructure file decides how the Garage nodes go out."""
+
+    def _deploy(self, tmp_path, monkeypatch, egress, nat_only=False):
+        """Inventory and extra-vars `run_deploy` hands to Ansible."""
+        import yaml
+        from unittest.mock import MagicMock
+        from Scripts.garage import garage_deploy as gd
+        seen = {}
+
+        def dump(payload, **kwargs):
+            seen["inventory" if "all" in payload else "vars"] = payload
+            return ""
+        monkeypatch.setenv("NOAH_SKIP_ANSIBLE", "true")
+        monkeypatch.setattr(gd, "require_admin_identity", lambda root: None)
+        monkeypatch.setattr(gd, "get_admin_store", lambda root: MagicMock())
+        monkeypatch.setattr(gd, "ensure_admin_secrets",
+                            lambda store: {"rpc_secret": "r", "admin_token": "t"})
+        monkeypatch.setattr(gd, "ensure_ssh_key", lambda store: None)
+        monkeypatch.setattr(gd, "materialize_ssh_key", lambda store, tmp: tmp / "key")
+        monkeypatch.setattr(yaml, "safe_dump", dump)
+        path = tmp_path / "infra-inventory.json"
+        path.write_text(json.dumps(_infra(extra={"egress": egress})))
+        assert gd.run_deploy(
+            nodes=None, from_infra=str(path), ssh_user="ubuntu", ssh_key=None,
+            bastion_user=None, replication_factor=None, domain="example.com",
+            capacity="20G", data_device=None, zones=None, tls_enabled=True,
+            skip_nat=False, compute_ssh_key=None, project_root=tmp_path,
+            ansible_dir=tmp_path, nat_only=nat_only) == 0
+        return seen["inventory"]["all"]["children"], seen["vars"]
+
+    def test_t24_the_mode_reaches_the_playbook(self, tmp_path, monkeypatch):
+        groups, extra = self._deploy(tmp_path, monkeypatch, "compute-node")
+        assert "compute_node" in groups
+        assert extra["garage_egress"] == "compute-node"
+        assert "compute_private_ip" not in extra
+
+        groups, extra = self._deploy(tmp_path, monkeypatch, "managed-gateway")
+        assert "compute_node" in groups  # its private interface
+        assert extra["garage_egress"] == "managed-gateway"
+        assert extra["compute_private_ip"] == "10.0.1.5"
+
+        groups, _ = self._deploy(tmp_path, monkeypatch, "direct")
+        assert "compute_node" not in groups
+
+    def test_t24_the_playbook_selects_one_role(self):
+        import yaml
+        play = yaml.safe_load((REPO_ROOT / "Ansible/deploy-garage.yml").read_text())[0]
+        conditions = {r["role"]: r["when"] for r in play["roles"]}
+        assert conditions["compute-nat"].endswith("== 'compute-node'")
+        assert conditions["compute-private-nic"].endswith("== 'managed-gateway'")
+
+    def test_garage_nat_refuses_a_managed_gateway(self, tmp_path, monkeypatch):
+        from Scripts.garage.garage_deploy import GarageDeployError
+        with pytest.raises(GarageDeployError, match="nothing to route"):
+            self._deploy(tmp_path, monkeypatch, "managed-gateway", nat_only=True)
+
+    def test_an_unknown_mode_is_refused(self, tmp_path, monkeypatch):
+        from Scripts.garage.garage_deploy import GarageDeployError
+        with pytest.raises(GarageDeployError, match="expected one of"):
+            self._deploy(tmp_path, monkeypatch, "nat")
+
+
+class TestDataDevicePattern:
+    """OVHcloud: the by-id link carries the volume ID under a prefix that
+    depends on the bus. Runs the role's own script on a fake directory."""
+
+    ID = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+
+    def _expand(self, tmp_path, links):
+        import subprocess
+        import yaml
+        by_id = tmp_path / "by-id"
+        by_id.mkdir(parents=True)
+        for link, disk in links.items():
+            (tmp_path / disk).touch()
+            (by_id / link).symlink_to(tmp_path / disk)
+        tasks = yaml.safe_load(
+            (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text())
+        (script,) = [t["shell"] for t in tasks if t["name"] == "Expand a data device pattern"]
+        script = script.replace("{{ garage_data_device }}", f"{by_id}/*_{self.ID[:20]}*")
+        done = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        return done.returncode, done.stdout.strip().rpartition("/")[2]
+
+    @pytest.mark.parametrize("name", [
+        f"scsi-0QEMU_QEMU_HARDDISK_{ID}", f"scsi-0QEMU_QEMU_HARDDISK_{ID[:20]}"])
+    def test_one_disk(self, tmp_path, name):
+        assert self._expand(tmp_path, {
+            name: "sdb", f"{name}-part1": "sdb1",
+            "scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-0-0-0": "sda"}) == (0, name)
+
+    def test_none_or_two_disks_are_refused(self, tmp_path):
+        assert self._expand(tmp_path / "a", {"scsi-0QEMU_other": "sda"})[0] != 0
+        assert self._expand(tmp_path / "b", {
+            f"scsi-0QEMU_{self.ID}": "sdb", f"scsi-1QEMU_{self.ID}": "sdc"})[0] != 0
+
+    def test_two_links_to_one_disk_are_one_disk(self, tmp_path):
+        assert self._expand(tmp_path, {
+            f"scsi-0QEMU_{self.ID}": "sdb", f"scsi-SQEMU_{self.ID}": "sdb"})[0] == 0
 
 
 # ---------------------------------------------------------------------------

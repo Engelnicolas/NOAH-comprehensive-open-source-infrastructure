@@ -10,12 +10,12 @@ Infra/
                          templates, identifiers replaced by REMPLACER-*;
                          nothing reads them
   baremetal/   ← production A.2: inventory written by hand, no IaC (written)
-  ovh/         ← OVHcloud Public Cloud, GRA11: compute node only   (written, deployed once)
+  ovh/         ← OVHcloud Public Cloud, GRA11: compute node, deployed once; Garage tier, written, never applied
   scaleway/    ← Europe                                            (not written)
 ```
 
 `Infra/aws/` came first and alone (§16.8), until it had carried a complete
-deployment. `Infra/ovh/` follows, limited to the compute node: see
+deployment. `Infra/ovh/` follows, with the Garage tier on request: see
 [Using `Infra/ovh/`](#using-infraovh).
 
 ---
@@ -60,6 +60,7 @@ Each target produces **one** file, with a schema identical across targets:
 ```json
 {
   "provider": "aws",
+  "egress": "compute-node",
   "compute_node": { "name": "noah-compute-dev", "public_ip": "…", "private_ip": "…" },
   "bastion": "noah-compute-dev",
   "garage_cidr": "10.0.2.0/24",
@@ -84,6 +85,9 @@ Rules that are not obvious from the shape:
 - **`bastion`** names the machine through which the Garage nodes are reached.
   A target that gave each machine a public address would fill `public_ip` and
   set `bastion` to `null`, without changing the contract.
+- **`egress`** says how the Garage nodes reach the Internet (E3): `compute-node`
+  (AWS, through role `compute-nat`), `managed-gateway` (OVHcloud) or `direct`
+  (physical machines). `garage deploy` picks its first role from it.
 - **`garage_cidr`** has no consumer in `Garage.md`. It is produced here because
   this layer creates the subnet, so it is the only one that knows the exact
   prefix. Its consumer is `cilium_sso.md` §6.6, which founds every Garage
@@ -92,7 +96,8 @@ Rules that are not obvious from the shape:
 - **`data_device` is never a short device name.** On Nitro instances the NVMe
   enumeration order is not guaranteed: `/dev/nvme1n1` may be the root disk, and
   `garage-zfs` would create the pool on it. The deterministic `by-id` path is
-  the only safe form; `/dev/vdb` is proscribed for the same reason.
+  the only safe form; `/dev/vdb` is proscribed for the same reason. OVHcloud
+  gives a pattern built on the volume ID, which must match exactly one disk.
 
 ---
 
@@ -239,8 +244,9 @@ On physical machines step 2 is moot and is skipped.
 ## Using `Infra/ovh/`
 
 Creates three things in an **existing** Public Cloud project: a security group,
-the SSH key and the instance (`b3-32`, Ubuntu 26.04, GRA11). No Garage tier,
-hence **no backup**: do not present it as production.
+the SSH key and the instance (`b3-32`, Ubuntu 26.04, GRA11). Without the
+[Garage tier](#garage-tier-on-ovhcloud) there is **no backup**: do not present
+it as production.
 
 By hand beforehand: the OVHcloud account, a payment method, the Public Cloud
 project and API credentials. File an OAuth2 service account in secret domain 3:
@@ -278,6 +284,41 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
   apply again once the restriction is lifted.
 - **`destroy` releases the public address for good**; `power stopped` keeps it.
 - `operator_cidr` is IPv4 only, like the host firewall.
+
+### Garage tier on OVHcloud
+
+**Written and tested with mocked providers (`tofu -chdir=Infra/ovh test`), never
+applied.** `--node-count 2` (or 3) adds, in a **second** Public Cloud project
+(E1): the Garage instances (`d2-4`, private address only), one encrypted volume
+each, a gateway for their way out (E4), a security group and their SSH key. The
+compute node gets a second, private interface.
+
+By hand beforehand: create the second project, attach **both projects to the
+same vRack**, and create an OAuth2 service account limited to the second one.
+
+```bash
+python3 noah.py garage admin set-cloud --provider ovh \
+        --field garage_client_id=… --field garage_client_secret=… \
+        --field garage_project_service=<storage project id>
+export TF_VAR_garage_ssh_public_key="…"      # as for AWS, above
+python3 noah.py garage infra plan  --target ovh --operator-cidr 203.0.113.4/32 --node-count 2
+python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32 --node-count 2
+python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
+python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json
+```
+
+- **Read the plan**: `ovh_cloud_instance.compute` must be *updated in-place*. If
+  it says *replaced*, stop: that would erase the cluster. The reverse DNS of the
+  mail server is re-created, with the same value.
+- Later commands repeat the deployed node count on their own. `--node-count 0`
+  removes the tier **and its data**.
+- No `garage nat` here. `garage deploy` configures the private interface of the
+  compute node (role `compute-private-nic`), without touching the public one.
+- The port 25 restriction applies to the second project too, and so does
+  `TF_VAR_use_default_security_group`.
+- Without its own key, the storage project is driven with the first one, with a
+  warning: E1 is then not held.
+- Garage alone backs nothing up: no workload writes to it yet.
 
 ---
 

@@ -12,6 +12,10 @@ locals {
   infra_inventory = {
     provider = "aws"
 
+    # E3 - how the Garage nodes reach the Internet: here through the compute
+    # node (G19), so `garage deploy` runs role compute-nat.
+    egress = "compute-node"
+
     compute_node = {
       name       = local.compute_name
       public_ip  = aws_eip.compute.public_ip

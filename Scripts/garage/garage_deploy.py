@@ -70,6 +70,12 @@ _SECRET_FIELD_PATTERN = re.compile(
 )
 
 
+#: How the Garage nodes reach the Internet (E3). Only the layer that creates the
+#: network knows it: `compute-node` needs role compute-nat first, and with
+#: `managed-gateway` or `direct` that role must NOT run.
+EGRESS_MODES = ("compute-node", "managed-gateway", "direct")
+
+
 class GarageDeployError(click.UsageError):
     """A refusal that must land before anything is written to a machine."""
 
@@ -166,7 +172,8 @@ def load_infra_inventory(path: Path) -> dict:
 
     _reject_secrets(data, path)
 
-    for field in ("provider", "compute_node", "bastion", "garage_cidr", "garage_nodes"):
+    for field in ("provider", "egress", "compute_node", "bastion", "garage_cidr",
+                  "garage_nodes"):
         if field not in data:
             # A MISSING field reads as an oversight of the generator, a null
             # one as a topology decision. Only the second is admitted (§16.3).
@@ -174,9 +181,15 @@ def load_infra_inventory(path: Path) -> dict:
                 f"{path} has no `{field}` field. One null field is admitted in "
                 "this file, never a missing one: a missing field reads as an "
                 "oversight of the generator."
+                + (" Values: " + ", ".join(EGRESS_MODES) + ". `garage infra "
+                   "apply` rewrites the file." if field == "egress" else "")
             )
     if not data["garage_nodes"]:
         raise GarageDeployError(f"{path} declares no Garage node.")
+    if data["egress"] not in EGRESS_MODES:
+        raise GarageDeployError(
+            f"{path}: egress is {data['egress']!r}, expected one of "
+            f"{', '.join(EGRESS_MODES)}.")
     return data
 
 
@@ -483,12 +496,18 @@ def run_deploy(
     bastion: str | None = None
     garage_cidr: str | None = None
     compute_node: dict | None = None
+    egress: str | None = None
 
     if from_infra:
         data = load_infra_inventory(Path(from_infra))
         node_list, bastion, garage_cidr = nodes_from_infra(data)
         compute = data.get("compute_node") or {}
-        if compute.get("name"):
+        egress = data["egress"]
+        if nat_only and egress != "compute-node":
+            raise GarageDeployError(
+                f"egress is {egress}: the Garage nodes do not go out through the "
+                "compute node, there is nothing to route. Run `garage deploy`.")
+        if compute.get("name") and egress != "direct":
             compute_node = {
                 "name": compute["name"],
                 "address": compute.get("public_ip") or compute.get("private_ip"),
@@ -550,6 +569,10 @@ def run_deploy(
         }
         if garage_cidr:
             extra_vars["garage_cidr"] = garage_cidr
+        if egress:
+            extra_vars["garage_egress"] = egress
+        if egress == "managed-gateway":
+            extra_vars["compute_private_ip"] = (data["compute_node"] or {}).get("private_ip")
 
         inv_path = tmp / "inventory.yml"
         vars_path = tmp / "extra-vars.yml"

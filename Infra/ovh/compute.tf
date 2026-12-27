@@ -43,7 +43,18 @@ resource "ovh_cloud_instance" "compute" {
   # to the Internet: only on explicit request (security.tf).
   security_group_ids = var.use_default_security_group ? null : [ovh_cloud_security_group.compute[0].id]
 
-  networks = [{ auto_assign_public_ip = true }]
+  # The private leg only exists with the Garage tier. The provider adds it to a
+  # running instance in place; the operating system is configured by role
+  # compute-private-nic.
+  networks = concat(
+    [{ auto_assign_public_ip = true, network_id = null, subnet_id = null, ip = null }],
+    [for n in ovh_cloud_network_private_vrack_subnet.compute : {
+      auto_assign_public_ip = null
+      network_id            = n.network_id
+      subnet_id             = n.id
+      ip                    = local.compute_private_ip
+    }]
+  )
 
   # E6 - SHELVED, not SHUTOFF, which bills in full.
   power_state = var.power_state == "running" ? "ACTIVE" : "SHELVED"

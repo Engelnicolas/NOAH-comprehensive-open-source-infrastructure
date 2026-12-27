@@ -790,14 +790,31 @@ def _ovh_ptr_vars(root: Path) -> list:
     return ['-var', f'mail_ptr_domain={host}']
 
 
+def _ovh_garage_nodes(root: Path) -> int:
+    """Garage nodes of the last apply, from Infra/ovh/infra-inventory.json."""
+    import json
+    inventory = root / 'Infra' / 'ovh' / 'infra-inventory.json'
+    if not inventory.exists():
+        return 0
+    return len(json.loads(inventory.read_text()).get('garage_nodes') or [])
+
+
 def _infra_vars(target: str, operator_cidr: str, node_count: int | None = None) -> list:
-    """`-var` arguments of a target. Infra/ovh/ has no Garage tier, hence no
-    node_count: OpenTofu refuses a variable the configuration does not declare."""
+    """`-var` arguments of a target.
+
+    On OVHcloud the Garage tier is optional. Without --node-count, the number of
+    nodes already deployed is repeated: falling back to the default of 0 would
+    plan the destruction of the Garage volumes.
+    """
     args = ['-var', f'operator_cidr={operator_cidr}']
     if target == 'ovh':
-        if node_count is not None:
-            raise click.UsageError("--node-count: Infra/ovh/ creates no Garage node yet.")
-        return [*args, *_ovh_ptr_vars(Path.cwd())]
+        deployed = _ovh_garage_nodes(Path.cwd())
+        if node_count is None:
+            node_count = deployed
+        if node_count < deployed:
+            click.echo(f"⚠️  {deployed} Garage nodes are deployed, {node_count} requested: "
+                       "OpenTofu will DELETE nodes and the data on their volumes.")
+        return [*args, '-var', f'node_count={node_count}', *_ovh_ptr_vars(Path.cwd())]
     return [*args, '-var', f'node_count={2 if node_count is None else node_count}']
 
 
@@ -813,7 +830,7 @@ def garage_infra_init(ctx, target):
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True,
               help='Prefix the operator reaches SSH from. 0.0.0.0/0 is refused (§16.7).')
-@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development, default) or 3 (production)')
+@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development) or 3 (production). Default: 2 on aws, those already deployed on ovh, where 0 means none.')
 @click.pass_context
 def garage_infra_plan(ctx, target, operator_cidr, node_count):
     """tofu plan"""
@@ -823,7 +840,7 @@ def garage_infra_plan(ctx, target, operator_cidr, node_count):
 @garage_infra.command('apply')
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True)
-@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (default) or 3')
+@click.option('--node-count', type=int, default=None, help='Garage nodes: see `plan --help`')
 @click.option('--auto-approve', is_flag=True, default=False)
 @click.pass_context
 def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve):
@@ -838,7 +855,7 @@ def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve):
 @click.argument('state', type=click.Choice(['running', 'stopped']))
 @click.option('--target', default='aws', show_default=True)
 @click.option('--operator-cidr', required=True)
-@click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (default) or 3')
+@click.option('--node-count', type=int, default=None, help='Garage nodes: see `plan --help`')
 @click.pass_context
 def garage_infra_power(ctx, state, target, operator_cidr, node_count):
     """Stop or start the machines without destroying anything (G12).
@@ -848,6 +865,12 @@ def garage_infra_power(ctx, state, target, operator_cidr, node_count):
     end-of-campaign lever, and it is safe because everything is
     reconstructible.
     """
+    if (target == 'ovh' and node_count is None
+            and not (Path.cwd() / 'Infra' / 'ovh' / 'infra-inventory.json').exists()):
+        # Applied without a prompt: a wrong count would delete the volumes.
+        raise click.UsageError(
+            "Infra/ovh/infra-inventory.json is missing, so the number of Garage "
+            "nodes is unknown. Give --node-count (0 without a Garage tier).")
     sys.exit(_tofu(['apply'], target, [
         *_infra_vars(target, operator_cidr, node_count),
         '-var', f'power_state={state}',

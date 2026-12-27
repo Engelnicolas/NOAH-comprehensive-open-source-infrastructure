@@ -68,7 +68,7 @@ Garage nodes get **no** instance profile at all.
 | **G19** | One Elastic IP, on the compute node, which is also the Garage nodes' NAT egress; Garage nodes in a private subnet | Saves two permanent public addresses. Requires `garage nat` before Garage, and N9 |
 
 **Inventory contract** (former §16.3): `Infra/<target>/` hands over one file,
-`infra-inventory.json` (`provider`, `compute_node`, `bastion`, `garage_cidr`,
+`infra-inventory.json` (`provider`, `egress`, `compute_node`, `bastion`, `garage_cidr`,
 `garage_nodes`), **with no secret** (T12). A missing field is an error; a `null` one is a
 topology decision. OpenTofu writes it on apply and deletes it on destroy; while it exists,
 `setup gitops` and `cluster bootstrap` take the node's public address from it.
@@ -109,7 +109,7 @@ outbound mail); a physical machine has not been tried.
 |---|---|---|
 | **H1** | A host contract (C1-C12), not a provider list | The existing-host path existed; what was missing was what it assumed |
 | **H2** | One machine, the core of NOAH; Garage never colocated | Colocation voids condition 3. Without a Garage tier there is **no backup** |
-| **H3** | *Revised 27 December 2026.* `Infra/ovh/` creates the OVHcloud security group, SSH key and instance together, in an existing Public Cloud project, without a Garage tier; a dedicated server is a physical machine. This also reverses E7 (Scaleway first) | The `default` security group of a new project accepts all inbound traffic: an instance created by hand is open unless the operator thinks of it. The §16.8 condition (a complete AWS deployment first) is met. `ovh_cloud_instance` remains untried here (V18) |
+| **H3** | *Revised 27 December 2026.* `Infra/ovh/` creates the OVHcloud security group, SSH key and instance together, in an existing Public Cloud project, and on request (`--node-count`) a Garage tier in a **second** project (E1), behind a managed gateway (E4); a dedicated server is a physical machine. This also reverses E7 (Scaleway first) | The `default` security group of a new project accepts all inbound traffic: an instance created by hand is open unless the operator thinks of it. The §16.8 condition (a complete AWS deployment first) is met. `ovh_cloud_instance` remains untried here (V18) |
 | **H4** | A host firewall is mandatory outside AWS: role `host-firewall`, nftables, automatic rollback | Without a security group, API server, kubelet and etcd face the Internet |
 | **H5** | The public address must be fixed (topologies A, B, C); dynamic addresses unsupported | `NODE_PUBLIC_IP` is frozen at bootstrap and published in DNS |
 | **H6** | Hairpin workarounds stay unconditional (CoreDNS rewrite, `/etc/hosts`, local probes) | Needed behind NAT, harmless elsewhere; one path to test |
@@ -348,6 +348,12 @@ deployment of the network baseline.
   open: `power` and `destroy` (V18), the address surviving shelving, a scan of 22 and 6443
   from an address other than the operator's, and IPv6 (the node has an address but did not
   answer from outside).
+- **Garage tier on OVHcloud**, written on 27 December 2026, never applied. To check on
+  the first run: two projects sharing a VLAN on one vRack really see each other; the compute
+  instance is updated in place and keeps its public address; the compute-side subnet gets no
+  gateway; the name of the volume in `/dev/disk/by-id` (V13; the compute node shows
+  `virtio-scsi`); Cilium with a second interface; the volume after shelving (V15);
+  a service account limited to one project (E1).
 - **Ubuntu 26.04 (H9)**: deployed on OVHcloud on 27 December 2026 (compute node only), never
   on AWS or on Garage nodes. The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
