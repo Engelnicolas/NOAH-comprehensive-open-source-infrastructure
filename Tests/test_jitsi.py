@@ -118,6 +118,9 @@ class TestManifests:
         for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
             assert "exec" in container[probe], probe
 
+    def test_jicofo_serves_the_health_page_its_probes_ask_for(self):
+        assert env(deployments()["jicofo"])["JICOFO_ENABLE_HEALTH_CHECKS"] == "1"
+
     def test_nothing_is_persisted(self):
         kinds = {d["kind"] for f in JITSI.glob("*.yaml") for d in docs(f.name)}
         assert not kinds & {"PersistentVolumeClaim", "StatefulSet", "Secret"}

@@ -53,6 +53,9 @@ spec:
               value: "1"
             - name: XMPP_SERVER
               value: "prosody"
+            # Without it /about/health answers 404 and every probe fails.
+            - name: JICOFO_ENABLE_HEALTH_CHECKS
+              value: "1"
             - name: JICOFO_MAX_MEMORY
               value: "1024m"
             - name: JICOFO_AUTH_PASSWORD
