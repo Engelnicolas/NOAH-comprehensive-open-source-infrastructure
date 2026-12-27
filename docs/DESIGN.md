@@ -342,7 +342,8 @@ deployment of the network baseline.
 
 ## Open items
 
-- **Traefik** (N11): in service on OVHcloud since 27 December 2026. The switch (two pushes,
+- **Traefik** (N11): ran on OVHcloud on 27 December 2026, until the instance
+  was destroyed that evening. The switch (two pushes,
   Operations Guide) cut the web applications for 60 to 90 seconds and moved no DNS record.
   Not checked yet: an interactive sign-in, and a fresh deployment.
 - **Baseline**: phase 3 (enforce) done on 27 December 2026 on OVHcloud, after a 10-minute
@@ -369,9 +370,10 @@ deployment of the network baseline.
   DNS through the API (Q4). Q2: the `default` group is open inbound. Outbound port 25 is
   blocked, and until support lifts it the project refuses any security group change
   (`SMTPPort25Restricted`): the group of `Infra/ovh/` itself is **still untried**. Also
-  open: `power` and `destroy` (V18), the address surviving shelving, a scan of 22 and 6443
+  open: `power` (V18), the address surviving shelving, a scan of 22 and 6443
   from an address other than the operator's, and IPv6 (the node has an address but did not
-  answer from outside).
+  answer from outside). `destroy` (V18) left no instance, volume or key in the project
+  (27 December 2026); the 4 hours had cost about 1 EUR (b3-32).
 - **Garage tier on OVHcloud**, written on 27 December 2026, never applied. To check on
   the first run: both interfaces of a Garage node are configured at first boot, with one default route; the compute
   instance is updated in place and keeps its public address; the private subnet gets no

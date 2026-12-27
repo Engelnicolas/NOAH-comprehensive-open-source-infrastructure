@@ -505,12 +505,18 @@ requests of the instances it destroys. **Do not terminate the instances from the
 first**: OpenTofu then drops them from its state at refresh and never cancels their
 requests, which AWS fulfils again within two minutes. Cancel a survivor with
 `aws ec2 cancel-spot-instance-requests --spot-instance-request-ids <id>`, then terminate
-the instance it launched.
+the instance it launched. On OVHcloud, add `--target ovh`; the second command does not apply.
 
 **DNS records outlive the cluster.** external-dns deletes records only while it runs;
-once the machines are gone, the A records still point at the released Elastic IP, which
-AWS can hand to someone else. Delete them in Cloudflare, or delete the Ingresses and
+once the machines are gone, the A records still point at the released address, which
+the provider can hand to someone else. Delete them in Cloudflare, or delete the Ingresses and
 DNSEndpoints and let external-dns clean up *before* destroying.
+The "NOAH FluxCD deploy key" also stays in the GitHub repository settings: delete it there.
+
+**A domain left without mail** can be protected from spoofing by two hand-made TXT records:
+`v=spf1 -all` on the domain and `v=DMARC1; p=reject;` on `_dmarc`. **Delete both before
+deploying again**: external-dns does not own them, so it would keep them instead of
+publishing Stalwart's, and outgoing mail would be refused.
 
 **Outside AWS**, the host firewall outlives K3s unless removed. `cluster destroy` removes
 it when run on the node itself; from the workstation, remove it by hand:
