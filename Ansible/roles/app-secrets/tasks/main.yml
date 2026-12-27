@@ -38,7 +38,6 @@
         # workloads arrive in later lots: the credentials are delivered by
         # lot 3, and a Secret cannot land in a namespace that does not exist.
         - cnpg-system
-        - velero
         - observability
       changed_when: false
 

@@ -428,23 +428,6 @@ stringData:
   BUCKET_NAME: pg-wal
   REGION: garage
 """,
-    "apps-extra/velero/garage-s3-secret.enc.yaml": """\
-apiVersion: v1
-kind: Secret
-metadata:
-  name: garage-velero-s3
-  namespace: velero
-type: Opaque
-stringData:
-  # Velero reads an INI credentials profile from a single key called `cloud`.
-  cloud: |
-    [default]
-    aws_access_key_id=REPLACE_WITH_GARAGE_VELERO_KEY_ID
-    aws_secret_access_key=REPLACE_WITH_GARAGE_VELERO_SECRET
-  BUCKET_NAME: velero
-  ENDPOINT_URL: https://s3.${DOMAIN}
-  REGION: garage
-""",
     "apps-extra/observability/garage-s3-secret.enc.yaml": """\
 apiVersion: v1
 kind: Secret
@@ -724,9 +707,9 @@ _SECRET_NAMESPACES = (
     "external-dns", "cert-manager", "authentik", "headlamp", "nextcloud", "stalwart",
     "jitsi",
     # Garage S3 consumers (§7). Pre-created here because the consuming
-    # workloads land in later lots — 4 for CNPG, 8 for Velero, 13 for the log
+    # workloads land in later lots — 4 for CNPG, 13 for the log
     # store — while the credentials are delivered by this one.
-    "cnpg-system", "velero", "observability",
+    "cnpg-system", "observability",
 )
 
 

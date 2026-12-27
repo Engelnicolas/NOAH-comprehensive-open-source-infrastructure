@@ -229,7 +229,7 @@ then restore of the three applications); **never run in a cluster**.
 
 | ID | Decision | Why |
 |---|---|---|
-| **B1** | restic in CronJobs, one per application, instead of Velero | Velero copies files through an agent that runs as root on the node and reads every volume. Here a Job sees one application. Velero (lot 8) stays possible |
+| **B1** | restic in CronJobs, one per application, instead of Velero | Velero copies files through an agent that runs as root on the node and reads every volume. Here a Job sees one application, and Git with the canonical store already hold what Velero would add. Lot 8 is dropped; its bucket, key and namespace are removed |
 | **B2** | PostgreSQL saved by `pg_dump` every six hours. CloudNativePG with continuous archiving (lot 4) is **deferred** | It would replace the two live databases. Cost of the choice: up to six hours of data lost, against less than five minutes in the specification |
 | **B3** | Stalwart is copied while it runs: the copy is kept only if the file list and MANIFEST did not move meanwhile, then opened and read in full by the same Stalwart version | It locks its store, so `--export` is refused while mail is served |
 | **B4** | Nextcloud is not put in maintenance: database first, files next | No interruption. A file added in between needs `occ files:scan` after a restore |

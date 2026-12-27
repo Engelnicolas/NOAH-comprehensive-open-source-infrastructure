@@ -444,10 +444,10 @@ class TestProvisioningIdempotence:
         assert len(allows) == len(GARAGE_S3_SERVICES)
         assert all(a["permissions"] == ["read", "write"] for a in allows)
 
-    def test_the_five_buckets_of_the_specification_and_the_backups(self):
+    def test_the_expected_buckets(self):
         from Scripts.security.security_manager import GARAGE_S3_SERVICES
         assert set(GARAGE_S3_SERVICES.values()) == {
-            "nextcloud-objects", "pg-wal", "velero", "git-mirror", "logs", "backups",
+            "nextcloud-objects", "pg-wal", "git-mirror", "logs", "backups",
         }
 
     def test_owner_key_is_granted_owner_on_every_bucket(self):
@@ -489,7 +489,7 @@ class TestProvisioningIdempotence:
         out = (
             "List of keys:\n"
             "GK0123456789abcdef01234567\tgarage-nextcloud\n"
-            "GKfedcba9876543210fedcba98\tgarage-velero\n"
+            "GKfedcba9876543210fedcba98\tgarage-backup\n"
         )
         assert parse_key_ids(out) == {
             "GK0123456789abcdef01234567", "GKfedcba9876543210fedcba98",
@@ -533,8 +533,8 @@ class TestGarageKeyFormat:
         credentials, which is what makes `key import` replayable."""
         from Scripts.security.security_manager import NoahSecurityManager
         manager = NoahSecurityManager(project_root=project_root)
-        first = manager.generate_service_secrets("garage-velero")
-        second = manager.generate_service_secrets("garage-velero")
+        first = manager.generate_service_secrets("garage-backup")
+        second = manager.generate_service_secrets("garage-backup")
         assert first == second
 
 
@@ -543,14 +543,14 @@ class TestGarageKeyFormat:
 # ---------------------------------------------------------------------------
 
 class TestSecretRendering:
-    def test_t7_four_garage_secrets_and_no_gitmirror(self):
+    def test_t7_three_garage_secrets_and_no_gitmirror(self):
         from Scripts.gitops.gitops_init import _DEFAULT_TEMPLATES
 
         garage_templates = {
             path: body for path, body in _DEFAULT_TEMPLATES.items()
             if "garage-s3-secret" in path
         }
-        assert len(garage_templates) == 4
+        assert len(garage_templates) == 3
         assert not any("git-mirror" in body for body in garage_templates.values())
         assert not any("gitmirror" in body.lower() for body in garage_templates.values())
 
@@ -561,7 +561,7 @@ class TestSecretRendering:
         for path, body in _DEFAULT_TEMPLATES.items():
             if "garage-s3-secret" in path:
                 namespaces.update(re.findall(r"namespace:\s*(\S+)", body))
-        assert namespaces == {"nextcloud", "cnpg-system", "velero", "observability"}
+        assert namespaces == {"nextcloud", "cnpg-system", "observability"}
 
     def test_t7_gitmirror_has_a_key_but_no_manifest(self, project_root):
         """Its key stays in the canonical store — readable from the compute
@@ -577,7 +577,7 @@ class TestSecretRendering:
 
     def test_consumer_namespaces_are_declared_for_pre_creation(self):
         from Scripts.gitops.gitops_init import _SECRET_NAMESPACES
-        assert {"nextcloud", "cnpg-system", "velero", "observability"} <= set(_SECRET_NAMESPACES)
+        assert {"nextcloud", "cnpg-system", "observability"} <= set(_SECRET_NAMESPACES)
 
     def test_the_three_namespace_lists_coincide(self):
         """The risk cilium_sso.md §7.2 names: THREE lists that must agree and

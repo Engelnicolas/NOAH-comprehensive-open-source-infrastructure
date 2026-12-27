@@ -229,7 +229,6 @@ them, and steps 2 and 3 then fail by **hanging** rather than by refusing.
 |---|---|---|---|
 | `nextcloud-objects` | Nextcloud primary storage | `garage-nextcloud` | namespace `nextcloud` |
 | `pg-wal` | CNPG / Barman | `garage-pgwal` | namespace `cnpg-system` |
-| `velero` | Velero | `garage-velero` | namespace `velero` |
 | `logs` | VictoriaLogs / Loki | `garage-logs` | namespace `observability` |
 | `backups` | restic, see [Backups](#backups) | `garage-backup` | namespaces `authentik`, `nextcloud`, `stalwart` |
 | `git-mirror` | GitOps mirror | `garage-gitmirror` | **no manifest** — consumed outside the cluster |

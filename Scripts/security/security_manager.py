@@ -56,7 +56,6 @@ from Scripts.security.canonical_store import InsecureStoreError
 GARAGE_S3_SERVICES: dict[str, str] = {
     "garage-nextcloud": "nextcloud-objects",   # primary object storage, lot 5
     "garage-pgwal":     "pg-wal",              # CNPG / Barman WAL, lot 4
-    "garage-velero":    "velero",              # cluster backups, lot 8
     "garage-backup":    "backups",             # restic: databases, files, mail
     "garage-gitmirror": "git-mirror",          # §13.1 — keeps gitops/ in class R
     "garage-logs":      "logs",                # audit retention, lot 13

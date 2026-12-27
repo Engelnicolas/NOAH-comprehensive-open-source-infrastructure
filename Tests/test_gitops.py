@@ -75,8 +75,6 @@ FAKE_SECRETS = {
     "REPLACE_WITH_GARAGE_NEXTCLOUD_SECRET": "1" * 64,
     "REPLACE_WITH_GARAGE_PGWAL_KEY_ID":     "GK" + "2" * 24,
     "REPLACE_WITH_GARAGE_PGWAL_SECRET":     "3" * 64,
-    "REPLACE_WITH_GARAGE_VELERO_KEY_ID":    "GK" + "4" * 24,
-    "REPLACE_WITH_GARAGE_VELERO_SECRET":    "5" * 64,
     "REPLACE_WITH_GARAGE_LOGS_KEY_ID":      "GK" + "6" * 24,
     "REPLACE_WITH_GARAGE_LOGS_SECRET":      "7" * 64,
     "REPLACE_WITH_GARAGE_BACKUP_KEY_ID":    "GK" + "8" * 24,
@@ -189,7 +187,6 @@ class TestGetOrGenerateSecrets:
             "jitsi":      {},
             "garage-nextcloud": {"access_key_id": "GK1", "secret_access_key": "s1"},
             "garage-pgwal":     {"access_key_id": "GK2", "secret_access_key": "s2"},
-            "garage-velero":    {"access_key_id": "GK3", "secret_access_key": "s3"},
             "garage-gitmirror": {"access_key_id": "GK4", "secret_access_key": "s4"},
             "garage-logs":      {"access_key_id": "GK5", "secret_access_key": "s5"},
             "garage-backup":    {"access_key_id": "GK6", "secret_access_key": "s6"},
@@ -222,13 +219,13 @@ class TestRenderAppSecretManifests:
     def test_renders_every_secret_document(self, project_root):
         # 6 core (cloudflare ×2, authentik ×2, headlamp ×2)
         # + 7 apps-extra (nextcloud ×3, stalwart ×3, jitsi ×1)
-        # + 4 Garage S3 (nextcloud, pg-wal, velero, logs — Garage.md §7).
-        #   NOT five: garage-gitmirror is consumed outside the cluster and
+        # + 3 Garage S3 (nextcloud, pg-wal, logs — Garage.md §7).
+        #   NOT four: garage-gitmirror is consumed outside the cluster and
         #   deliberately has no manifest.
         # + 4 backup (one repository per application, and the Flux variables)
         out = self._render(project_root)
-        assert out.count("apiVersion: v1") == 21
-        assert out.count("kind: Secret") == 21
+        assert out.count("apiVersion: v1") == 20
+        assert out.count("kind: Secret") == 20
         assert "\n---\n" in out  # multi-document stream
 
     def test_all_placeholders_filled(self, project_root):

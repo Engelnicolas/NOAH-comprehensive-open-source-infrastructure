@@ -45,7 +45,7 @@ THIRD-PARTY COMPONENTS
 ----------------------
 
 NOAH deploys and orchestrates third-party software — among others Garage
-(AGPL-3.0), CloudNativePG, Velero, OpenEBS and Harbor (Apache-2.0), and sanoid,
+(AGPL-3.0), CloudNativePG, OpenEBS and Harbor (Apache-2.0), and sanoid,
 PowerDNS and Forgejo (GPL). Each remains under its own licence, held by its own
 authors.
 
