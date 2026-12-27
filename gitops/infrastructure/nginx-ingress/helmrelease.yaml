@@ -58,6 +58,14 @@ spec:
         enabled: false
       extraArgs:
         publish-status-address: ${NODE_PUBLIC_IP}
+        # Before its removal: by default the controller clears the address of
+        # every Ingress when it stops, and external-dns (policy: sync) would
+        # then delete the DNS records.
+        update-status-on-shutdown: "false"
+      # Before its removal: a webhook left behind by an interrupted uninstall
+      # (failurePolicy: Fail) would refuse every later change to an Ingress.
+      admissionWebhooks:
+        enabled: false
       config:
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"

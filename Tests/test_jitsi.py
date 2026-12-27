@@ -146,7 +146,8 @@ class TestManifests:
         policy = next(d for d in docs("networkpolicy.yaml") if d["metadata"]["name"] == "jitsi-auth")
         (rule,) = policy["spec"]["ingress"]
         assert rule["fromEndpoints"] == [
-            {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "nginx-ingress"}}]
+            {"matchLabels": {"k8s:io.kubernetes.pod.namespace": ns}}
+            for ns in ("nginx-ingress", "traefik")]
 
     def test_only_sign_in_is_behind_authentik(self):
         gated = {i["spec"]["rules"][0]["http"]["paths"][0]["path"]:

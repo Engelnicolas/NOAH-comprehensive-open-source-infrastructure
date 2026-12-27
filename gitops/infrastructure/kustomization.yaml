@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - cilium
   - nginx-ingress
+  - traefik
   - cert-manager
   - external-dns
   - coredns

@@ -96,6 +96,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "8000"
@@ -125,6 +127,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "8081"
@@ -144,6 +148,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "8080"
@@ -165,6 +171,40 @@ metadata:
   namespace: nginx-ingress
 spec:
   description: "ingress-nginx to Jitsi"
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: web
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: jitsi-auth
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: jitsi
+            app: jitsi-auth-proxy
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ingress-to-jitsi
+  namespace: traefik
+spec:
+  description: "Traefik to Jitsi"
   endpointSelector: {}
   egress:
     - toEndpoints:

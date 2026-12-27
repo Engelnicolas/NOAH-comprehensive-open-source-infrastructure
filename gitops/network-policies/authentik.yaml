@@ -50,6 +50,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "9000"

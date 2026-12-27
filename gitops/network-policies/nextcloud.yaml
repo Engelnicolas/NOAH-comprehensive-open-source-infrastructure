@@ -13,6 +13,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "80"
@@ -39,9 +41,13 @@ spec:
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "443"
+              protocol: TCP
+            - port: "8443"
               protocol: TCP
     # App store and `occ app:install user_oidc`.
     - toEntities:

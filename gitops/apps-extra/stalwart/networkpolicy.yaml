@@ -37,6 +37,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "8080"
@@ -74,9 +76,13 @@ spec:
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nginx-ingress
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
       toPorts:
         - ports:
             - port: "443"
+              protocol: TCP
+            - port: "8443"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2
@@ -113,6 +119,24 @@ metadata:
   namespace: nginx-ingress
 spec:
   description: "ingress-nginx to the Stalwart web console"
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: stalwart
+            app: stalwart
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ingress-to-stalwart
+  namespace: traefik
+spec:
+  description: "Traefik to the Stalwart web console"
   endpointSelector: {}
   egress:
     - toEndpoints:

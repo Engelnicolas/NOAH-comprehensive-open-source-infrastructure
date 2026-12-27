@@ -25,6 +25,7 @@ resources:
   - dns.yaml
   - kube-system.yaml
   - nginx-ingress.yaml
+  - traefik.yaml
   - authentik.yaml
   - headlamp.yaml
   - cert-manager.yaml
