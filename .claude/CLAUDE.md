@@ -51,7 +51,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |
 | `gitops/apps-extra/jitsi/` | Jitsi Meet (DESIGN.md J), optional; `jitsi_auth.py` turns an Authentik session into a Jitsi token |
-| `gitops/infrastructure/crowdsec/` | CrowdSec (DESIGN.md W), off by default: a kustomize *Component* that also patches the HelmRelease of Traefik (plugin, middleware) |
+| `gitops/infrastructure/crowdsec/` | CrowdSec and its WAF (DESIGN.md W), on by default, `setup gitops --without-crowdsec` leaves both out: a kustomize *Component* that also patches the HelmRelease of Traefik (plugin, middleware) |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
 | `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
 | `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |

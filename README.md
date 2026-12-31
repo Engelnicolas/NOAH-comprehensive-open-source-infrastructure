@@ -41,6 +41,7 @@ go near it.
 | 🛡️ **Storage out of reach** | Garage, the S3 tier, runs on separate machines in a private subnet with its own keys. Daily backups are encrypted; protecting them from a compromised cluster still needs ZFS snapshots, not written yet. |
 | ☁️ **Machines as code** | OpenTofu creates the AWS target (Spot, one zone, encrypted state) and an OVHcloud instance; bare metal uses the same hand-written inventory file. |
 | 🖥️ **Any host that meets the contract** | Outside AWS, `cluster preflight` checks the machine and a host firewall closes it before K3s is installed. Deployed end to end on OVHcloud; physical machines: code ready, not yet validated. |
+| 🚧 **Web traffic watched** | CrowdSec reads the ingress log and its WAF checks each request against known flaws, on by default. It starts in observation: alerts, no ban. |
 | ✉️ **Mail included** | Stalwart (SMTP, IMAP, JMAP) is deployed by default, signs users in through Authentik and relays the platform's notifications. |
 
 ## How it works
@@ -61,7 +62,9 @@ encrypted store and applied directly, never committed.
 
 **Every web application signs in through Authentik.** external-dns publishes each
 hostname in Cloudflare, cert-manager obtains its certificate, and Traefik serves it
-on the node's ports 80 and 443. Applications that need object storage get one S3 key per
+on the node's ports 80 and 443. In front of them, Traefik asks **CrowdSec** which addresses
+are banned and submits each request to its WAF; if CrowdSec is down, the traffic passes.
+Applications that need object storage get one S3 key per
 bucket on Garage, over TLS; granting write in Garage grants delete, which is why the
 Garage nodes keep ZFS snapshots the cluster cannot touch.
 
@@ -82,13 +85,16 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Stalwart** *(optional)* | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
 | **Jitsi Meet** *(optional)* | Video meetings | stable-11653 |
 | **coturn** | Relay of Jitsi for networks that block UDP | 4.19.2 |
-| **CrowdSec** *(optional)* | Watches the web traffic, bans hostile addresses | chart 0.24.x (`>=0.24.3 <0.25.0`) |
+| **CrowdSec** and its WAF *(on by default)* | Watch the web traffic; in observation until you let them block | chart 0.24.x (`>=0.24.3 <0.25.0`) |
 | **Garage** | S3 object storage, outside the cluster | v1.0.1 |
 
 Two profiles: `setup gitops --profile minimal` deploys the network and identity layer only,
 `--profile full` adds the three optional applications. `--with-<app>` and `--without-<app>`
 (`nextcloud`, `stalwart`, `jitsi`) adjust either one:
-[Choose a profile](docs/DEPLOYMENT_GUIDE.md#choose-a-profile). `--with-crowdsec` is separate, and off in both.
+[Choose a profile](docs/DEPLOYMENT_GUIDE.md#choose-a-profile). 
+Both profiles include CrowdSec and its WAF; `--without-crowdsec` leaves the two out. They
+were tried on a workstation, not yet on a cluster:
+[CrowdSec](docs/OPERATIONS_GUIDE.md#crowdsec).
 
 Chart versions are ranges (`>=floor <next-major`), so Flux picks up minor releases on its
 own. Where each version is pinned: [`.claude/CLAUDE.md`](.claude/CLAUDE.md#where-versions-are-pinned).

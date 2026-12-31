@@ -54,7 +54,7 @@ gitops/
 │   ├── cert-manager-issuers/   # letsencrypt-prod / -staging ClusterIssuers
 │   ├── external-dns/           # Cloudflare DNS sync
 │   ├── coredns/                # cluster DNS overrides
-│   ├── crowdsec/               # attack detection on the web traffic — optional, off
+│   ├── crowdsec/               # attack detection on the web traffic, WAF — on by default
 │   └── traefik/                # ingress controller (hostPort, 80/443)
 ├── apps/
 │   ├── authentik/              # SSO (HelmRelease; secrets applied out-of-band)
@@ -651,14 +651,17 @@ outage.
 ## CrowdSec
 
 Reads Traefik's access log, spots scans and probes, and has Traefik refuse the address for
-one hour. **Off by default, and it starts in observation**: alerts, no ban. Tried on a
+one hour. Its WAF also compares each request with rules for known flaws. **On by default, in observation**: alerts, no ban. Tried on a
 workstation with the real programs, not yet on a cluster (`docs/DESIGN.md`, section W).
+
+A first installation needs nothing more. To add it to a **running cluster** that does not have
+it (left out, or installed before it became the default):
 
 ```bash
 python3 noah.py setup gitops --domain your-domain.com --with-crowdsec
 python3 noah.py secrets apply        # BEFORE the push: without the Secret, every site answers 404
 git add gitops/ && git commit -m 'feat: enable CrowdSec' && git push
-python3 noah.py cluster verify       # fails if the plugin does not synchronise or no rule is loaded
+python3 noah.py cluster verify       # fails if the plugin does not synchronise, or if the agent or the WAF has no rule
 ```
 
 Traefik restarts: the sites are cut for a moment.
@@ -676,16 +679,30 @@ a wrong alert: delete the `simulation.yaml` key from `config` in
 `false`: the agent restarts only when the key disappears. A wrong alert goes into
 `noah-whitelist.yaml`, in the same file.
 
-- The operator's prefix and the pods are never refused: test from another connection.
+**Let the WAF refuse requests**, as a separate step: its alerts are those of kind `waf` in the
+list. Once normal use raises none, replace `noah/observe` with `noah/block` under
+`appsec.acquisitions` in the same file, then push. Deleting `simulation.yaml` does not change
+the WAF. `noah/block` answers 403 at once, and **bans for one hour after two different rules
+within a minute, even while `simulation.yaml` is there**. To drop a rule that is wrong, add
+`DISABLE_APPSEC_RULES` (its name) to `appsec.env`.
+
+To check the WAF, open `/crowdsec-test-NtktlJHV4TfBSK3wvlhiOBnl` on any site from outside: an
+`appsec-generic-test` alert appears (`noah/observe` only).
+
+- The operator's prefix and the pods are never refused nor inspected: test from another connection.
 - An office shares one public address: a ban there covers everyone.
 - **CrowdSec down lets everything through**; the bans already known stay.
-- Attacks in query strings are not seen: the access log drops them on purpose. Mail, SSH and
+- Only the WAF sees attacks in query strings: the access log drops them on purpose. It skips
+  Nextcloud's file transfers (`/remote.php/dav`), except names with spaces or accents, and any
+  request it cannot judge within 0.5 s. Mail, SSH and
   video media are not covered.
 - After `secrets rotate --service crowdsec --apply`, the old key stays registered: run `cscli
   bouncers delete traefik` as above, then `kubectl -n crowdsec rollout restart
   deploy/crowdsec-lapi` and `kubectl -n traefik rollout restart deploy/traefik`.
 
-**Turn it off**: `setup gitops --without-crowdsec`, then push. The alert history goes with it.
+**Turn it off**, detection and WAF together: `setup gitops --domain your-domain.com
+--without-crowdsec`, then commit and push. The choice is kept by later runs; the alert history
+goes. Traefik restarts.
 
 ---
 

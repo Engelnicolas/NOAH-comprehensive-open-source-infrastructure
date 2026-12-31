@@ -96,6 +96,12 @@ def app_enabled(gitops_dir: Path, app: str) -> bool:
     return kustomization.exists() and f"  - {app}" in kustomization.read_text().splitlines()
 
 
+def crowdsec_enabled(gitops_dir: Path) -> bool:
+    """Whether infrastructure/kustomization.yaml lists CrowdSec (detection and WAF)."""
+    kustomization = gitops_dir / "infrastructure" / "kustomization.yaml"
+    return kustomization.exists() and "  - crowdsec" in kustomization.read_text().splitlines()
+
+
 # Every kustomization.yaml that lists an optional app, toggled together.
 # apps-extra carries the app and its pod policies (network-policies for
 # Nextcloud); network-policies carries its HOST policy (ports on the node), which must land in the same stage as the
@@ -824,7 +830,8 @@ def setup_gitops(
     that address their network policy is invalid and fails all of apps-extra.
     True is refused until then.
 
-    `with_crowdsec` adds or removes CrowdSec (DESIGN.md W); None keeps the choice.
+    `with_crowdsec` adds or removes CrowdSec and its WAF (DESIGN.md W); None keeps
+    the choice, which is "on" in a fresh clone.
 
     After running, commit and push the NOAH repo so Flux can reconcile:
         git add gitops/ && git commit -m 'chore: update GitOps configuration'
@@ -861,9 +868,13 @@ def setup_gitops(
     if with_crowdsec is not None:
         _set_app_enabled(gitops_dir, "crowdsec", with_crowdsec, print_status,
                          kustomizations=("infrastructure",))
-    if with_crowdsec:
-        print_status("[WARN] CrowdSec: on a running cluster, run `secrets apply` BEFORE the "
-                     "push. Without its Secret, every site answers 404", "WARN")
+    if crowdsec_enabled(gitops_dir):
+        from Scripts.security.canonical_store import get_canonical_store
+        # A first install needs nothing: bootstrap delivers the Secret.
+        if get_canonical_store(project_root).is_cluster_deployed():
+            print_status("[WARN] CrowdSec: if this cluster does not run it yet, run `secrets "
+                         "apply` BEFORE the push. Without its Secret, every site answers 404",
+                         "WARN")
     if with_backups is not False:
         from Scripts.security.canonical_store import get_canonical_store
         garage_known = bool(get_canonical_store(project_root).get_garage_endpoint())

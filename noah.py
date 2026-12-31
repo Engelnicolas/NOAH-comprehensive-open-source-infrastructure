@@ -1257,8 +1257,9 @@ def reset(force):
               help='Deploy Jitsi Meet at meet.<domain>, organisers signing in through '
                    'Authentik (needs inbound UDP 10000).')
 @click.option('--with-crowdsec/--without-crowdsec', 'with_crowdsec', default=None,
-              help='Watch the web traffic with CrowdSec, in observation: alerts, no ban. '
-                   'Off by default, in both profiles.')
+              help='CrowdSec and its WAF in front of the web applications, in '
+                   'observation: alerts, no ban. On by default, in both profiles; '
+                   '--without-crowdsec leaves both out.')
 @click.option('--with-backups/--without-backups', 'with_backups', default=None,
               help='Back up the databases, files and mail to Garage every day. '
                    'Default: on as soon as `garage provision` has run.')
@@ -1266,7 +1267,7 @@ def reset(force):
 def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_jitsi,
            with_crowdsec, with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
-    from Scripts.gitops.gitops_init import PROFILES, app_enabled, setup_gitops
+    from Scripts.gitops.gitops_init import PROFILES, app_enabled, crowdsec_enabled, setup_gitops
     from Scripts.security.canonical_store import get_canonical_store
 
     project_root = Path(__file__).parent
@@ -1315,6 +1316,8 @@ def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_ji
     click.echo("✅ GitOps directory ready.")
     apps = [app for app in PROFILES['full'] if app_enabled(project_root / 'gitops', app)]
     click.echo(f"  Applications: network and identity{''.join(f', {app}' for app in apps)}")
+    crowdsec = 'on, in observation' if crowdsec_enabled(project_root / 'gitops') else 'off'
+    click.echo(f"  CrowdSec and WAF: {crowdsec}")
     click.echo("")
 
     # Auto-detect the current branch so the suggested commands match this

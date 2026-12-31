@@ -58,3 +58,13 @@
           clientTrustedIPs:
             - 10.42.0.0/16
             - ${OPERATOR_CIDR}
+          # The WAF, asked at each request. It answers in time or is skipped (W4).
+          crowdsecAppsecEnabled: true
+          crowdsecAppsecHost: crowdsec-appsec-service.crowdsec.svc.cluster.local:7422
+          crowdsecAppsecTimeoutMilliseconds: 500
+          crowdsecAppsecUnreachableBlock: false
+          crowdsecAppsecFailureBlock: false
+          crowdsecAppsecUnreadableBodyBlock: false
+          # File contents: up to 10 MiB per request held in memory, and false alerts.
+          crowdsecAppsecExcludedLocations:
+            - nextcloud.${DOMAIN}/remote.php/dav

@@ -102,3 +102,52 @@ spec:
           memory: 128Mi
         limits:
           memory: 250Mi
+    # The WAF (lot 2): Traefik submits each request before passing it on.
+    appsec:
+      enabled: true
+      acquisitions:
+        - source: appsec
+          listen_addr: "0.0.0.0:7422"
+          path: /
+          # OBSERVATION: `noah/block` refuses the requests (OPERATIONS_GUIDE).
+          appsec_config: noah/observe
+          labels:
+            type: appsec
+      configs:
+        # One alert per rule matched, nothing refused. Without SendAlert there
+        # is none: the hub's scenarios only look at refused requests.
+        # CancelEvent keeps matches from the scenarios, which could ban for
+        # real: the chart does not give `simulation.yaml` to this pod.
+        noah-observe.yaml: |
+          name: noah/observe
+          default_remediation: ban
+          outofband_rules:
+            - crowdsecurity/base-config
+            - crowdsecurity/vpatch-*
+            - crowdsecurity/generic-*
+            - crowdsecurity/appsec-generic-test
+          on_match:
+            - filter: IsOutBand == true
+              apply:
+                - CancelEvent()
+                - SendAlert()
+        # The request is refused; two different rules within a minute ban the
+        # address for one hour.
+        noah-block.yaml: |
+          name: noah/block
+          default_remediation: ban
+          inband_rules:
+            - crowdsecurity/base-config
+            - crowdsecurity/vpatch-*
+            - crowdsecurity/generic-*
+      env:
+        - name: COLLECTIONS
+          value: crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          # The chart gives 250Mi: 8 uploads at once took 320 MB (measured).
+          cpu: "1"
+          memory: 500Mi

@@ -54,6 +54,9 @@ class TestPlugin:
         assert conf["updateMaxFailure"] == -1
         assert conf["streamStartupBlock"] is False
         assert conf["crowdsecMode"] == "stream"
+        for key in ("Unreachable", "Failure", "UnreadableBody"):
+            assert conf[f"crowdsecAppsec{key}Block"] is False
+        assert conf["crowdsecAppsecTimeoutMilliseconds"] <= 500
 
     def test_the_cluster_and_the_operator_are_never_banned(self):
         conf = patches()["/spec/values/extraObjects/-"]["spec"]["plugin"]["crowdsec"]
@@ -92,7 +95,41 @@ class TestDetection:
         assert any(re.search(p, path) for p in patterns) is ignored
 
 
+class TestWaf:
+    def _config(self, name):
+        configs = [yaml.safe_load(c) for c in values()["appsec"]["configs"].values()]
+        return next(c for c in configs if c["name"] == name)
+
+    def test_observation_first(self):
+        assert [a["appsec_config"] for a in values()["appsec"]["acquisitions"]] == ["noah/observe"]
+
+    def test_observing_refuses_nothing_and_is_not_silent(self):
+        """Without SendAlert, no alert at all; CancelEvent keeps the ban scenarios out (measured)."""
+        conf = self._config("noah/observe")
+        assert "inband_rules" not in conf
+        assert conf["on_match"] == [
+            {"filter": "IsOutBand == true", "apply": ["CancelEvent()", "SendAlert()"]}]
+
+    def test_blocking_applies_the_rules_that_were_observed(self):
+        observed = set(self._config("noah/observe")["outofband_rules"])
+        assert set(self._config("noah/block")["inband_rules"]) == \
+            observed - {"crowdsecurity/appsec-generic-test"}
+
+    def test_file_contents_are_not_inspected(self):
+        conf = patches()["/spec/values/extraObjects/-"]["spec"]["plugin"]["crowdsec"]
+        assert conf["crowdsecAppsecExcludedLocations"] == ["nextcloud.${DOMAIN}/remote.php/dav"]
+
+
 class TestPolicies:
+    def test_traefik_reaches_the_api_and_the_waf(self):
+        """Dropped, the WAF would cost every request its 500 ms timeout."""
+        def ports(rules):
+            return {p["port"] for r in rules for t in r["toPorts"] for p in t["ports"]}
+        inside, traefik = (p["spec"] for p in docs("networkpolicy.yaml"))
+        assert ports(traefik["egress"]) == {"8080", "7422"}
+        assert ports(r for r in inside["ingress"] if any(
+            "traefik" in e.get("matchLabels", {}).values() for e in r["fromEndpoints"])) == {"8080", "7422"}
+
     def test_they_cannot_isolate_traefik_before_the_baseline(self):
         for policy in docs("networkpolicy.yaml"):
             assert policy["spec"]["enableDefaultDeny"] == {"ingress": False, "egress": False}
@@ -115,9 +152,23 @@ class TestToggle:
                              capture_output=True, text=True, check=True).stdout
         return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(out) if d}
 
-    def test_off_by_default(self):
-        listed = yaml.safe_load((ROOT / "gitops/infrastructure/kustomization.yaml").read_text())
-        assert not listed["components"]
+    def test_one_option_leaves_out_both_detection_and_waf(self):
+        """On or off, the committed tree is a deployment's own choice: test the option."""
+        from click.testing import CliRunner
+
+        from noah import cli
+        for flag, expected in (("--without-crowdsec", False), ("--with-crowdsec", True)):
+            with patch("Scripts.gitops.gitops_init.setup_gitops") as run:
+                CliRunner().invoke(cli, ["setup", "gitops", "--domain", "example.org", flag])
+            assert run.call_args.kwargs["with_crowdsec"] is expected
+
+    def test_enabled_reads_the_tree(self, tmp_path):
+        from Scripts.gitops.gitops_init import _set_app_enabled, crowdsec_enabled
+        assert not crowdsec_enabled(tmp_path)
+        shutil.copytree(ROOT / "gitops/infrastructure", tmp_path / "infrastructure")
+        for enabled in (False, True):
+            _set_app_enabled(tmp_path, "crowdsec", enabled, lambda *a: None, ("infrastructure",))
+            assert crowdsec_enabled(tmp_path) is enabled
 
     @pytest.mark.skipif(not shutil.which("kubectl"), reason="kubectl needed")
     @pytest.mark.parametrize("enabled", (False, True))
@@ -143,19 +194,20 @@ class TestToggle:
 
 
 class TestVerify:
-    @pytest.mark.parametrize("pulled, scenarios, expected", (
-        (10, 54, [True, True]),
-        (600, 54, [False, True]),
-        (None, 0, [False, False]),
+    @pytest.mark.parametrize("pulled, scenarios, waf, expected", (
+        (10, 54, 211, [True, True, True]),
+        (600, 54, 211, [False, True, True]),
+        (10, 54, 0, [True, True, False]),
+        (None, 0, 0, [False, False, False]),
     ))
-    def test_a_blind_crowdsec_is_reported(self, pulled, scenarios, expected):
+    def test_a_blind_crowdsec_is_reported(self, pulled, scenarios, waf, expected):
         """It fails open: the sites work, and nothing is watched."""
         last = pulled and (datetime.now(timezone.utc) - timedelta(seconds=pulled)
                            ).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
 
         def run(cmd, **_):
             out = [{"name": "traefik", "last_pull": last}] if "bouncers" in cmd else \
-                {"scenarios": [{}] * scenarios}
+                {"scenarios": [{}] * scenarios, "appsec-rules": [{}] * waf}
             return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
 
         with patch.object(vu.subprocess, "run", side_effect=run):

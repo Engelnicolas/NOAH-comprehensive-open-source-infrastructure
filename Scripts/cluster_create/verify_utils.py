@@ -155,17 +155,19 @@ def _cscli(workload: str, *cmd: str):
 def crowdsec_rows() -> list[Row]:
     """DESIGN.md W: CrowdSec fails open, so nothing else shows that it is blind.
     Traefik must have fetched the decisions within two minutes, and the agent
-    must have rules (downloaded when it starts)."""
+    must have rules (downloaded when it starts), and so must the WAF."""
     pulls = [b["last_pull"] for b in _cscli("deploy/crowdsec-lapi", "bouncers", "list") or []
              if b.get("last_pull")]
     # Cut at the second: Go prints nanoseconds.
     age = min((time.time() - datetime.fromisoformat(p[:19] + "+00:00").timestamp()
                for p in pulls), default=None)
     rules = len((_cscli("ds/crowdsec-agent", "scenarios", "list") or {}).get("scenarios") or [])
+    waf = len((_cscli("deploy/crowdsec-appsec", "appsec-rules", "list") or {}).get("appsec-rules") or [])
     return [
         ("Traefik plugin", age is not None and age < 120,
          "never synchronised" if age is None else f"synchronised {age:.0f}s ago"),
         ("Agent", rules > 0, f"{rules} scenarios loaded"),
+        ("WAF", waf > 0, f"{waf} rules loaded"),
     ]
 
 

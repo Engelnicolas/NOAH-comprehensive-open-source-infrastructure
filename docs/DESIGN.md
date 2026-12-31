@@ -241,13 +241,16 @@ In front of the web applications, from `../Specs/crowdsec.md` (27 December 2026)
 | **W7** | Its policies ship with it, with `enableDefaultDeny` off | On a live cluster the baseline would block it before its own stage; on a first install they must not isolate Traefik |
 | **W8** | Not backed up | Bans last one hour |
 | **W9** | Chart below 0.25, plugin v1.8.5 | 0.x: any minor may break |
-| **W10** | A kustomize Component toggled by `setup gitops --with-crowdsec`, off in both profiles | Plugin, middleware and entry point move together; off until AW1-AW8 pass on a cluster |
+| **W10** | A kustomize Component, WAF included, **on by default** in both profiles (31 December 2026, before AW1-AW8 pass on a cluster); `setup gitops --without-crowdsec` leaves it out | Plugin, middleware and entry point move together. In observation it bans nobody, and it fails open |
+| **W11** | The WAF (AppSec) observes with NOAH's own `noah/observe`; `noah/block` is one word away | The hub's configurations refuse at once, and its scenarios stay silent on observed matches: `SendAlert()` is what shows them. `simulation.yaml` never reaches this pod |
+| **W12** | Nextcloud's `/remote.php/dav` is not inspected | File contents: up to 10 MiB held per request, and false alerts. Bans still apply |
 
 **Measured on a bench** (27 December 2026: Traefik 3.8.3, CrowdSec 1.8.2 and a K3s API in
 containers, chart values as committed, no Cilium):
 
 - plugin, middleware or Secret missing: **404 on every route**. The Secret is therefore
-  delivered to every cluster, CrowdSec on or off;
+  delivered to every cluster, CrowdSec on or off. Bootstrap delivers it after Flux starts:
+  Traefik then serves within a second of its arrival, without a restart (31 December 2026);
 - wrong key or local API unreachable: traffic passes. With the plugin's defaults: 403 for all;
 - scan of 15 missing pages: simulated alert, address still served; manual ban: 403 within a
   minute, others served, a forged `X-Forwarded-For` ignored; trusted prefix never refused;
@@ -255,7 +258,16 @@ containers, chart values as committed, no Cilium):
   reads the query strings that the access log drops), and a banned address that insists
   renews its own ban.
 
-The WAF (AppSec) is a second lot, after the observation on a cluster.
+**WAF, measured on a bench** (31 December 2026: Traefik 3.8.3, CrowdSec 1.8.2 in containers, NOAH's
+WAF and plugin settings, no Kubernetes):
+
+- observing: `/.env`, `/.git/config` and a PHPUnit exploit answer 200 and raise one alert each, no ban;
+- blocking: 403 for each, then a one-hour ban after two different rules; another address passes;
+- WAF frozen or stopped: requests pass after at most 0.5 s; local API stopped: they pass;
+- 15 MiB uploads (HTTP/1.1, HTTP/2, chunked, multipart), truncated or invalid JSON and a WebSocket
+  pass intact in both modes, without an alert;
+- 8 such uploads at once: the WAF takes 320 MB, above the chart's 250 MiB limit. In blocking mode
+  requests then exceed 0.5 s, hence pass uninspected: load is a way around the WAF.
 
 ---
 
@@ -432,7 +444,7 @@ deployment of the network baseline.
   the relay from a real network that blocks UDP (AJ4); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
-- **CrowdSec**: AW1-AW11 on a cluster, among them the visitor's real address on AWS and behind a
+- **CrowdSec**: AW1-AW11 on a cluster (WAF included), among them the visitor's real address on AWS and behind a
   router (QW1), the length of the cut when Traefik restarts (QW4), reading the node's logs under
   AppArmor (QW7), and the network policies. A CrowdSec that never becomes ready holds back the
   stages after `infrastructure`.

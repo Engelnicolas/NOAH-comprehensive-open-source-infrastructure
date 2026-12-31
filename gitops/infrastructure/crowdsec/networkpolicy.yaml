@@ -12,7 +12,7 @@ metadata:
   name: crowdsec
   namespace: crowdsec
 spec:
-  description: "crowdsec - agent and Traefik to the local API, rules download out"
+  description: "crowdsec - agent, WAF and Traefik to the local API, Traefik to the WAF, rules download out"
   endpointSelector: {}
   enableDefaultDeny:
     ingress: false
@@ -25,6 +25,13 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: traefik
+      toPorts:
+        - ports:
+            - port: "7422"
               protocol: TCP
   egress:
     - toEndpoints:
@@ -48,7 +55,7 @@ metadata:
   name: traefik-to-crowdsec
   namespace: traefik
 spec:
-  description: "Traefik - decisions from the CrowdSec local API"
+  description: "Traefik - decisions from the CrowdSec local API, requests to its WAF"
   endpointSelector: {}
   enableDefaultDeny:
     ingress: false
@@ -60,4 +67,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+            - port: "7422"
               protocol: TCP

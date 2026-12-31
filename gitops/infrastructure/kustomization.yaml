@@ -7,5 +7,7 @@ resources:
   - cert-manager
   - external-dns
   - coredns
-# `setup gitops --with-crowdsec` adds `- crowdsec` below; keep this list last.
+# CrowdSec and its WAF. `setup gitops --without-crowdsec` removes the entry,
+# `--with-crowdsec` puts it back; keep this list last.
 components:
+  - crowdsec
