@@ -80,6 +80,18 @@ INSTALL, PREPARE, REMOVE = "Installation", "Preparation", "Removal"
 RESTORE = {app: f"Restore of {app.capitalize()}" for app in ("authentik", "nextcloud", "stalwart")}
 
 
+def applications(answers: Answers) -> list[tuple[str, str, str, str]]:
+    """What has a page of its own: key, name, host, purpose."""
+    return [row for row in (
+        ("authentik", "Authentik", "auth", "Accounts and single sign-on"),
+        ("nextcloud", "Nextcloud", "nextcloud", "Files, calendars, contacts"),
+        ("stalwart", "Mail", "mail", "Mailboxes of the domain"),
+        ("jitsi", "Jitsi Meet", "meet", "Video meetings"),
+        ("headlamp", "Headlamp", "headlamp", "Console of the cluster"),
+        ("hubble", "Hubble", "cilium", "Network flows, live"),
+    ) if getattr(answers, row[0], True)]
+
+
 def duration(seconds: float) -> str:
     seconds = round(seconds)
     if seconds < 60:
@@ -158,15 +170,32 @@ class Installer:
         store = await asyncio.to_thread(fresh_store, self.root)
         deployed = bool(store and store.is_cluster_deployed())
         answers = self.answers()
-        services = [name for name in ("authentik", *SERVICES) if getattr(answers, name, True)]
+        domain = (store.get_cluster_domain() if store else "") or answers.domain
         jobs = self.jobs.list()
+        # An installation ends with the same check.
+        check = next((j for j in jobs if j["name"] in (ACTIONS["verify"][0], INSTALL)), None)
+        answered = self.last_answers(jobs)
+        apps = [{"key": key, "name": name, "about": about, "host": f"{host}.{domain}",
+                 "ok": answered.get(f"{host}.{domain}")} for key, name, host, about in applications(answers)]
+        backed_up = {app: (self.snapshots(app)[1] or [{"time": ""}])[0]["time"]
+                     for app in RESTORE if getattr(answers, app, True)}
         return self.page(
-            "dashboard", deployed=deployed, domain=store.get_cluster_domain() if store else "",
+            "dashboard", deployed=deployed, domain=domain, apps=apps, backed_up=backed_up, check=check,
+            where={"ovh": "OVHcloud", "aws": "AWS"}.get(deployed_target(self.root, answers), "Your own server"),
             address=store.get_node_public_ip() if store else "",
-            backups=bool(store and store.get_garage_endpoint()), services=services,
-            jobs=jobs[:8], running=next((j for j in jobs if j["state"] == "running"), None),
+            backups=bool(store and store.get_garage_endpoint()), jobs=jobs[:6], running=next((j for j in jobs if j["state"] == "running"), None),
             busy=lock_holder(self.root), escrowed=self.escrowed(), actions=ACTIONS,
-            started=answers_file(self.root).exists(), last_verify=self.last_job(ACTIONS["verify"][0]))
+            started=answers_file(self.root).exists())
+
+    def last_answers(self, jobs: list[dict]) -> dict[str, bool]:
+        """Host name to whether it answered, at the last check that got that far."""
+        for job in jobs:
+            if job["name"] not in (ACTIONS["verify"][0], INSTALL) or job["state"] == "running":
+                continue
+            found = [e["urls"] for e in self.jobs.events(job["id"]) if e["event"] == "results"]
+            # A newer check that never reached the addresses makes the older one worthless.
+            return {u["url"].removeprefix("https://").strip("/"): u["ok"] for u in found[-1]} if found else {}
+        return {}
 
     async def act(self, request: web.Request) -> web.Response:
         name = (await request.post()).get("action", "")
@@ -365,16 +394,13 @@ class Installer:
 
     async def finish(self, request: web.Request, error: str = "") -> web.Response:
         answers = self.answers()
-        hosts = [("Authentik", "auth"), ("Headlamp", "headlamp"), ("Hubble", "cilium")]
-        hosts += [(name, host) for name, host, wanted in (
-            ("Nextcloud", "nextcloud", answers.nextcloud), ("Mail", "mail", answers.stalwart),
-            ("Jitsi Meet", "meet", answers.jitsi)) if wanted]
         # Same answers as the first time: a default would close ports or remove machines.
         plan = next((s for s in steps_for(answers, self.root) if s.id == "plan"), None)
         reverse_dns = " ".join([*(f"{k}={v}" for k, v in plan.env.items()), "python3 noah.py garage infra apply",
                                 *(a for a in plan.args[3:] if not a.startswith("--out="))]) if plan else ""
         return self.page("finish", reverse_dns=reverse_dns, status=422 if error else 200, answers=answers, error=error,
-                         links=[(name, f"https://{host}.{answers.domain}") for name, host in hosts],
+                         links=[(name, f"https://{host}.{answers.domain}")
+                                for _, name, host, _ in applications(answers)],
                          deployed=await asyncio.to_thread(cluster_deployed, self.root),
                          to_export=self.to_export(), escrowed=self.escrowed())
 

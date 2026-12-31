@@ -1,47 +1,115 @@
 {% extends "base.html" %}
+{% from "icons.html" import icon %}
 {% block title %}Dashboard{% endblock %}
 {% block main %}
+<div class="dash">
 {% if running %}
 <a class="banner live" href="/jobs/{{ running.id }}"><strong>{{ running.name }} is running</strong> since {{ running.started|when }}. Follow it</a>
 {% elif busy %}
 <p class="banner live"><strong>Running in a terminal:</strong> <code>{{ busy }}</code></p>
 {% endif %}
 {% if deployed %}
-<h1>{{ domain }}</h1>
-<p class="lead">Installed on <code>{{ address or "this AWS machine" }}</code>.
-{% if last_verify %}Last checked {{ last_verify.started|when }}: {{ {"done": "everything answers", "failed": "something does not answer", "running": "in progress"}[last_verify.state]|default("not completed") }}.{% else %}Never checked from here.{% endif %}</p>
-{% if not escrowed %}
-<p class="banner warn"><strong>The keys exist on this machine only.</strong> If it is lost, the cluster can no longer be managed and its backups can no longer be read. <a href="/install/finish">Save the keys</a></p>
-{% endif %}
-{% if not backups %}
-<p class="banner warn"><strong>This platform has no backup.</strong> No storage machine is recorded.</p>
-{% endif %}
+{% set down = apps|selectattr("ok", "equalto", false)|list %}
+{% set up = apps|selectattr("ok", "equalto", true)|list %}
+{% if check and check.state == "running" %}{% set health, says = "running", "Checking now" %}
+{% elif down %}{% set health, says = "failed", down|map(attribute="name")|join(", ") ~ (" does not answer" if down|length == 1 else " do not answer") %}
+{% elif not check %}{% set health, says = "unknown", "Not checked from here yet" %}
+{% elif check.state == "done" and up %}{% set health, says = "done", "Every application answers" if up|length == apps|length else up|length ~ " of " ~ apps|length ~ " applications answer, the others were not checked" %}
+{% elif check.state == "failed" %}{% set health, says = "failed", "The last check found a problem" %}
+{% else %}{% set health, says = "unknown", "The last check did not finish" %}{% endif %}
+<div class="hero {{ health }}">
+  <span class="medal">{{ icon(health) }}</span>
+  <div>
+    <h1>{{ domain }}</h1>
+    <p class="verdict">{{ says }}</p>
+    <p class="hint">{% if check %}{{ "Since" if health == "running" else "Checked" }} {{ check.started|when }}{% if health != "done" %}. <a href="/jobs/{{ check.id }}">See the log</a>{% endif %}{% else %}A check asks each application for its page.{% endif %}</p>
+  </div>
+  <form method="post" action="/jobs"><button class="primary" name="action" value="verify"{{ " disabled" if running or busy }}>Check now</button></form>
+</div>
+
 <section>
-  <h2>Check</h2>
-  <form method="post" action="/jobs" class="tiles">
-  {% for key, action in actions.items() if not key.startswith("backup-") or (backups and key[7:] in services) %}
-    <button name="action" value="{{ key }}"{{ " disabled" if running or busy }}>{{ action[0] }}</button>
+  <h2>Applications</h2>
+  <ul class="apps">
+  {% for a in apps %}
+    <li><a class="app" href="https://{{ a.host }}" target="_blank" rel="noreferrer">
+      <span class="badge">{{ icon(a.key) }}</span>
+      <span class="name"><strong>{{ a.name }}</strong><span>{{ a.about }}</span></span>
+      <span class="answer {{ {true: "up", false: "down"}[a.ok]|default("unknown") }}">{{ {true: "Answers", false: "No answer"}[a.ok]|default("Not checked") }}</span>
+    </a></li>
   {% endfor %}
-  </form>
+  </ul>
+</section>
+
+<section>
+  <h2>Platform</h2>
+  <div class="facts">
+    <article>
+      <h3>{{ icon("server") }} Server</h3>
+      <p class="value">{{ address or "Address given by AWS" }}</p>
+      <p>{{ where }}</p>
+      <a href="/settings">Settings</a>
+    </article>
+    <article{% if not backups %} class="warn"{% endif %}>
+      <h3>{{ icon("backup") }} Backups</h3>
+      {% if backups %}
+      <p class="value">Every day</p>
+      <ul>{% for app, time in backed_up.items() %}<li><a href="/restore/{{ app }}">{{ app|capitalize }}</a> <span>{{ time[:16] ~ " UTC" if time else "Dates not read yet" }}</span></li>{% endfor %}</ul>
+      {% else %}
+      <p class="value">None</p>
+      <p>No storage machine is recorded. Losing the server loses the data.</p>
+      {% endif %}
+    </article>
+    <article{% if not escrowed %} class="warn"{% endif %}>
+      <h3>{{ icon("key") }} Keys</h3>
+      <p class="value">{{ "Copied elsewhere" if escrowed else "On this machine only" }}</p>
+      <p>{{ "You confirmed that both files are stored outside this machine." if escrowed else "If it is lost, the cluster cannot be managed any more, nor its backups read." }}</p>
+      <a href="/install/finish">{{ "Download them again" if escrowed else "Save the keys" }}</a>
+    </article>
+  </div>
 </section>
 {% else %}
-<h1>{{ "Continue the installation" if started else "Install NOAH" }}</h1>
-<p class="lead">A complete platform on your domain: single sign-on, files, mail and video, on machines you own. Nothing is created before you have seen and approved it.</p>
-<p class="actions"><a class="button primary" href="/install/{{ 'review' if started else 'workstation' }}">{{ "Continue" if started else "Start" }}</a>
-{% if started %}<a class="button" href="/install/workstation">Back to the first screen</a>{% endif %}</p>
+<div class="hero start">
+  <span class="medal"><img src="/static/logo.svg" alt="" width="64" height="64"></span>
+  <div>
+    <h1>{{ "Continue the installation" if started else "Install NOAH" }}</h1>
+    <p class="lead">A complete platform on your domain, on machines you own. Nothing is created before you have seen and approved it.</p>
+    <p class="actions"><a class="button primary" href="/install/{{ 'review' if started else 'workstation' }}">{{ "Continue" if started else "Start" }}</a>
+    {% if started %}<a class="button" href="/install/workstation">Back to the first screen</a>{% endif %}</p>
+  </div>
+</div>
+<section>
+  <h2>What you get</h2>
+  <ul class="apps">
+  {% for a in apps %}
+    <li class="app"><span class="badge">{{ icon(a.key) }}</span><span class="name"><strong>{{ a.name }}</strong><span>{{ a.about }}</span></span></li>
+  {% endfor %}
+  </ul>
+</section>
 {% endif %}
+
 {% if jobs %}
 <section>
   <h2>Recent activity</h2>
-  <table>
-    <thead><tr><th scope="col">What</th><th scope="col">Started</th><th scope="col">Result</th></tr></thead>
-    <tbody>
-    {% for job in jobs %}
-      <tr><td><a href="/jobs/{{ job.id }}">{{ job.name }}</a></td><td>{{ job.started|when }}</td><td><span class="state {{ job.state }}">{{ job.state|capitalize }}</span></td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <ul class="feed">
+  {% for job in jobs %}
+    <li class="{{ job.state }}"><span class="dot">{{ icon({"interrupted": "failed", "cancelled": "stopped"}[job.state]|default(job.state)) }}</span>
+      <a href="/jobs/{{ job.id }}">{{ job.name }}</a>
+      {% if job.state != "done" %}<span class="state {{ job.state }}">{{ job.state|capitalize }}</span>{% endif %}
+      <time>{{ job.started|when }}</time></li>
+  {% endfor %}
+  </ul>
   <p class="actions"><a href="/settings/activity">Full activity log</a></p>
 </section>
 {% endif %}
+{% if deployed %}
+<section>
+  <h2>Look closer</h2>
+  <form method="post" action="/jobs" class="tiles">
+  {% for key in ("status", "doctor") %}
+    <button name="action" value="{{ key }}"{{ " disabled" if running or busy }}>{{ actions[key][0] }}</button>
+  {% endfor %}
+  </form>
+</section>
+{% endif %}
+</div>
 {% endblock %}

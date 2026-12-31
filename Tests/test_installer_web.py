@@ -2,6 +2,7 @@
 """The web installer: who may talk to it, and what it never gives back (DESIGN.md U)."""
 import asyncio
 import re
+from types import SimpleNamespace
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -237,6 +238,28 @@ def test_restore_needs_a_listed_backup_and_the_domain(platform):
         assert (await client.post(f"/jobs/{job['id']}/cancel", headers=headers)).status == 409
         assert (platform / "calls").read_text().splitlines()[-1] == \
             "backup restore nextcloud --snapshot=834e4bdf --yes"
+    browse(platform, scenario)
+
+
+def test_dashboard_tells_which_application_does_not_answer(platform, monkeypatch):
+    monkeypatch.setattr(webapp, "fresh_store", lambda _: SimpleNamespace(
+        is_cluster_deployed=lambda: True, get_cluster_domain=lambda: "example.com",
+        get_node_public_ip=lambda: "198.51.100.9", get_garage_endpoint=lambda: "https://10.0.2.4:3900"))
+    (platform / "noah.py").write_text(
+        "from Scripts.utils.unattended import emit\n"
+        "emit('results', urls=[{'url': 'https://auth.example.com', 'ok': True, 'detail': ''},"
+        " {'url': 'https://nextcloud.example.com', 'ok': False, 'detail': 'timed out'}])\nraise SystemExit(1)\n")
+
+    async def scenario(client, installer):
+        headers = {**ORIGIN, **client.auth}
+        before = await (await client.get("/", headers=headers)).text()
+        assert "Not checked from here yet" in before and "No answer" not in before
+        await client.post("/jobs", headers=headers, data={"action": "verify"})
+        await ended(installer)
+        text = await (await client.get("/", headers=headers)).text()
+        assert "Nextcloud does not answer" in text
+        assert (text.count(">Answers<"), text.count(">No answer<")) == (1, 1)
+        assert "Not checked" in text  # the others were not in the results
     browse(platform, scenario)
 
 

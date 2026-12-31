@@ -171,6 +171,60 @@ dd a { margin-left: .5rem; }
 .bar .running { fill: var(--cyan); }
 .state.stopped { color: var(--amber); border-color: currentColor; }
 
+main:has(.dash) { max-width: 900px; }
+.icon { display: block; width: 1.5rem; height: 1.5rem; flex: none; }
+.dash section { margin-top: 2.5rem; }
+.dash h2 { margin-bottom: .9rem; }
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem 1.5rem; padding: 1.75rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.hero > div { flex: 1 1 18rem; min-width: 0; }
+.hero h1 { font-size: 2rem; overflow-wrap: anywhere; }
+.hero p { margin: .2rem 0 0; }
+.hero .actions { margin-top: 1.25rem; }
+.verdict { font-size: 1.15rem; }
+.medal { flex: none; display: grid; place-items: center; width: 5rem; height: 5rem; border-radius: 50%; border: 3px solid var(--line-strong); color: var(--soft); }
+.medal .icon { width: 2.4rem; height: 2.4rem; }
+.hero.done .medal { border-color: var(--green); color: var(--green); }
+.hero.failed .medal { border-color: var(--red); color: var(--red); }
+.hero.running .medal { border-color: var(--line-strong); color: var(--cyan); }
+.hero.running .medal .icon { animation: turn 1.2s linear infinite; }
+.hero.start { align-items: flex-start; background: var(--bg); }
+.hero.start .medal { border: 0; border-radius: 0; }
+
+.apps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: .75rem; }
+.app { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem .9rem; align-items: center; height: 100%; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; }
+a.app:hover { border-color: var(--cyan); background: var(--raised); }
+.badge { display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; background: var(--raised); color: var(--cyan); }
+.name strong { display: block; }
+.name span { color: var(--soft); font-size: .9rem; }
+.answer { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; padding-top: .7rem; border-top: 1px solid var(--line); font-size: .9rem; color: var(--soft); }
+.answer::before { content: ""; width: .65rem; height: .65rem; border-radius: 50%; border: 2px solid var(--soft); }
+.answer.up::before { background: var(--green); border-color: var(--green); }
+.answer.down { color: var(--text); font-weight: 600; }
+.answer.down::before { background: var(--red); border-color: var(--red); border-radius: 2px; }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: .75rem; }
+.facts article { padding: 1.1rem 1rem; border: 1px solid var(--line); border-radius: 12px; }
+.facts .warn { border-color: var(--amber); }
+.facts h3 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; font-size: .95rem; font-weight: 600; color: var(--soft); }
+.facts .warn h3 { color: var(--amber); }
+.facts .value { font-size: 1.2rem; font-weight: 600; color: var(--text); margin-bottom: .25rem; overflow-wrap: anywhere; }
+.facts p { color: var(--soft); font-size: .93rem; margin-bottom: .5rem; }
+.facts ul { list-style: none; margin: 0; padding: 0; font-size: .9rem; }
+.facts li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5rem; padding: .15rem 0; }
+.facts li span { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { position: relative; display: flex; align-items: center; gap: .8rem; padding: .45rem 0; }
+.feed li:not(:last-child)::after { content: ""; position: absolute; left: .82rem; top: 2.15rem; bottom: -.4rem; width: 2px; background: var(--line); }
+.feed time { margin-left: auto; color: var(--soft); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.feed a { color: var(--text); }
+.dot { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 2px solid var(--line-strong); color: var(--amber); }
+.dot .icon { width: 1rem; height: 1rem; stroke-width: 2.6; }
+.feed .done .dot { border-color: var(--green); color: var(--green); }
+.feed .failed .dot, .feed .interrupted .dot { border-color: var(--red); color: var(--red); }
+.feed .running .dot { color: var(--cyan); }
+@media (prefers-reduced-motion: reduce) { .hero.running .medal .icon { animation: none; } }
+
 @media (max-width: 760px) {
   .shell { flex-direction: column; gap: 1.5rem; padding-top: 1rem; }
   .brand img { width: 52px; height: 52px; }

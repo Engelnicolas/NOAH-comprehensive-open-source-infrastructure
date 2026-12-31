@@ -142,9 +142,9 @@ class TestProbeHost:
 # ---------------------------------------------------------------------------
 
 class TestCheckUrls:
-    @pytest.mark.parametrize("jitsi", [False, True])
-    def test_builds_url_per_subdomain(self, jitsi):
-        with patch("Scripts.gitops.gitops_init.app_enabled", return_value=jitsi), \
+    @pytest.mark.parametrize("optional", [False, True])
+    def test_builds_url_per_subdomain(self, optional):
+        with patch("Scripts.gitops.gitops_init.app_enabled", return_value=optional), \
              patch.object(vu, "_node_internal_ips", return_value=["10.0.0.5"]), \
              patch.object(vu, "_probe_host",
                           return_value=(True, "HTTP 200 (via 10.0.0.5)")) as probe:
@@ -154,9 +154,9 @@ class TestCheckUrls:
             "https://auth.example.org",
             "https://headlamp.example.org",
             "https://cilium.example.org",
-        ] + ["https://meet.example.org"] * jitsi
+        ] + [f"https://{sub}.example.org" for sub in ("nextcloud", "mail", "meet")] * optional
         assert all(ok for _, ok, _ in rows)
-        assert probe.call_count == 3 + jitsi
+        assert probe.call_count == 3 + 3 * optional
         # Probes the bare hostname against node-local targets (InternalIP + loopback).
         first = probe.call_args_list[0]
         assert first.args[0] == "auth.example.org"
@@ -295,3 +295,13 @@ class TestHostFirewallReport:
         total, top = summarise_host_drops(text)
         assert total == 4
         assert top[0] == "198.51.100.9 → tcp/10250 ×3"
+
+
+def test_every_enabled_application_is_probed():
+    from Scripts.gitops import gitops_init
+    with patch.object(vu, "_node_internal_ips", return_value=["10.0.0.1"]), \
+            patch.object(vu.socket, "gethostbyname", side_effect=OSError), \
+            patch.object(gitops_init, "app_enabled", side_effect=lambda _, app: app != "jitsi"), \
+            patch.object(vu, "_probe_host", return_value=(True, "HTTP 200")):
+        assert [url for url, _, _ in vu._check_urls("example.org")] == [
+            f"https://{sub}.example.org" for sub in ("auth", "headlamp", "cilium", "nextcloud", "mail")]

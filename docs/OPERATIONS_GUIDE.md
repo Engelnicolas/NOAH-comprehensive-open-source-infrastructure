@@ -917,6 +917,8 @@ clone: `age -d <file> | tar -x`.
 ## Dashboard
 
 `python3 noah.py web` opens a page on this machine only. Once a platform is installed, it
+shows whether each application answered at the last check (it does not check by itself),
+the backups last listed and whether the keys were copied elsewhere. It
 starts the read-only commands (`cluster verify`, `cluster status`, `setup doctor`,
 `backup list`) and keeps their logs in `.noah/jobs/`, with the known secrets hidden.
 
