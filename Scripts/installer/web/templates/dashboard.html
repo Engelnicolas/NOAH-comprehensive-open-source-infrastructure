@@ -24,6 +24,13 @@
   {% endfor %}
   </form>
 </section>
+{% if backups %}
+<section>
+  <h2>Restore</h2>
+  <p>Replace the data of one application with an earlier backup.</p>
+  <p class="actions">{% for app in ("authentik", "nextcloud", "stalwart") if app in services %}<a class="button" href="/restore/{{ app }}">{{ app|capitalize }}</a>{% endfor %}</p>
+</section>
+{% endif %}
 {% else %}
 <h1>{{ "Continue the installation" if started else "Install NOAH" }}</h1>
 <p class="lead">A complete platform on your domain: single sign-on, files, mail and video, on machines you own. Nothing is created before you have seen and approved it.</p>
@@ -41,6 +48,12 @@
     {% endfor %}
     </tbody>
   </table>
+</section>
+{% endif %}
+{% if machines %}
+<section>
+  <h2>Remove</h2>
+  <p>Delete the machines NOAH created, with their data and their backups. <a href="/remove">See what would be deleted</a></p>
 </section>
 {% endif %}
 {% endblock %}

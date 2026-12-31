@@ -138,3 +138,5 @@ th, td { padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); ov
   .where { display: none; }
 }
 .actions + .hint { margin-top: .75rem; }
+.danger { background: var(--red); border-color: var(--red); color: #2a0606; }
+.danger:hover { background: #fca5a5; border-color: #fca5a5; }

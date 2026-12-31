@@ -289,9 +289,11 @@ then restore of the three applications); **never run in a cluster**.
 
 ## Installer (U)
 
-`noah.py install` and `noah.py web`: `Scripts/installer/`. Lots 0 to 2 of
-`../Specs/installeur-web.md`, written on 31 December 2026. **Never run against a provider or
-a cluster**: only with stand-ins for `noah.py`, and with a real OpenTofu on a local resource.
+`noah.py install`, `noah.py web`, `noah.py uninstall` (`Scripts/installer/`) and
+`container/`. All lots of `../Specs/installeur-web.md`, written on 31 December 2026. **Never
+run against a provider or a cluster**: only with stand-ins for `noah.py`, and with a real
+OpenTofu on a local resource. The container ran with rootless Podman on Fedora (commands,
+Ansible, page, stop, cancel); never with Docker, nor on arm64.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -304,9 +306,15 @@ a cluster**: only with stand-ins for `noah.py`, and with a real OpenTofu on a lo
 | **U7** | What is applied is the saved plan that was shown: `install --approved-plan <sha256>` refuses another. A failed `apply` discards it | Agreeing to one list and creating another |
 | **U8** | aiohttp and Jinja2, hand-written CSS and JavaScript, nothing loaded from outside, strict CSP | No npm chain beside the keys |
 | **U9** | A sign-in address that works once, `SameSite=Strict` cookie, `Host` and `Origin` checked, 30 minutes idle | Any site open in the same browser can send requests to `127.0.0.1` |
-| **U10** | Destroy and restore stay in the terminal (lot 4). No container image (lot 3) | They come last in the specification |
+| **U10** | Removing and restoring need the domain typed. The page checks it, then `uninstall` compares it with the store. Only a snapshot from the last listing can be restored, and a restore cannot be cancelled | They cannot be undone, and a restore stopped half-way leaves the application down |
 | **U11** | *Departs from the specification*, which asks for one key archive: two files, cluster and storage | One file holding both identities undoes the separation of the domains |
 | **U12** | Cancelling sends one Ctrl-C and waits, never `SIGKILL`; the same now holds for Ctrl-C in the terminal (`run_to_completion`) | `subprocess.run` killed OpenTofu after 0.25 s: machines billed, absent from the state |
+| **U13** | Cancelling writes a file that the supervisor watches, instead of signalling a process number | A container numbers processes its own way: the number could be someone else's |
+| **U14** | The container uses the **host's network** (answers QU4) and the page still listens on `127.0.0.1` | There is no port to publish, so none can be opened to everyone by mistake. Linux only |
+| **U15** | The image holds the tools, never the repository or a secret. It is built on the spot by `container/noah`, named after the hash of its files, and mounts the clone at the same path | No registry to trust or maintain; recorded paths stay valid inside and outside |
+| **U16** | The container outlives the page while a job runs | It ends with its first process, and would take OpenTofu with it |
+| **U17** | `uninstall` deletes the machines, then the records, and only those carrying the mark of external-dns (`owner=noah`) | While it runs, external-dns creates them again; afterwards they point at an address given to someone else |
+| **U18** | No removal from the page for a server installed by hand | `cluster destroy` acts on the machine it runs on, not on a remote node |
 
 QU2 (applying a saved plan with enforced encryption) is **confirmed** on a local resource
 (`Tests/test_installer.py`); AWS Spot requests remain to be tried. QU3 (reading the port 25

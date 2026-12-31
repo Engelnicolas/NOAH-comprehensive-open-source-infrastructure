@@ -16,11 +16,11 @@ from pathlib import Path
 import click
 import requests
 
+from Scripts.installer.dns import read_records
 from Scripts.installer.publish import git
 from Scripts.installer.steps import Answers, fresh_store
 
 OK, WARN, FAIL, UNKNOWN = "ok", "warn", "fail", "unknown"
-CLOUDFLARE = "https://api.cloudflare.com/client/v4"
 TIMEOUT = 15
 
 
@@ -33,23 +33,6 @@ class Check:
 
 
 # --- Accounts: each raises ValueError with the reason when it does not work ---
-
-def cloudflare_zones(token: str) -> dict[str, str]:
-    """Domain name to zone ID, for the zones this token reaches."""
-    zones, page, pages = {}, 1, 1
-    while page <= pages:
-        reply = requests.get(f"{CLOUDFLARE}/zones", params={"per_page": 50, "page": page},
-                             headers={"Authorization": f"Bearer {token}"}, timeout=TIMEOUT)
-        if reply.status_code != 200:
-            raise ValueError("Cloudflare refuses this token.")
-        body = reply.json()
-        zones |= {z["name"]: z["id"] for z in body["result"]}
-        pages = body.get("result_info", {}).get("total_pages", 1)
-        page += 1
-    if not zones:
-        raise ValueError("The token works, but reaches no domain. It needs Zone:Read and DNS:Edit.")
-    return zones
-
 
 def origin(root: Path) -> tuple[str, str, str]:
     """Host, owner and name of the repository Flux will read."""
@@ -193,21 +176,7 @@ def check_dns(root: Path, answers: Answers) -> Check:
     if not token:
         return Check("dns", title, FAIL, "No Cloudflare token recorded.")
     try:
-        zones = cloudflare_zones(token)
-        zone = next((zones[name] for name in zones
-                     if answers.domain == name or answers.domain.endswith(f".{name}")), None)
-        if not zone:
-            return Check("dns", title, FAIL, f"The token does not reach {answers.domain}.")
-        existing, page, pages = [], 1, 1
-        while page <= pages:
-            reply = requests.get(f"{CLOUDFLARE}/zones/{zone}/dns_records",
-                                 params={"per_page": 500, "page": page},
-                                 headers={"Authorization": f"Bearer {token}"}, timeout=TIMEOUT)
-            reply.raise_for_status()
-            body = reply.json()
-            existing += body["result"]
-            pages = body.get("result_info", {}).get("total_pages", 1)
-            page += 1
+        _, existing = read_records(token, answers.domain)
     except ValueError as exc:
         return Check("dns", title, FAIL, str(exc))
     except requests.RequestException:

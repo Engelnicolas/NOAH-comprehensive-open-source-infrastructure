@@ -35,8 +35,8 @@ import sys
 def _bootstrap_venv():
     from pathlib import Path
     venv_python = Path(__file__).parent / ".venv" / "bin" / "python3"
-    if not venv_python.exists():
-        return
+    if not venv_python.exists() or os.environ.get("NOAH_CONTAINER"):
+        return  # container/noah: the image has the packages, not this .venv
     if os.path.realpath(sys.executable) == os.path.realpath(str(venv_python)):
         # The venv is not activated, so its console scripts (ansible-playbook)
         # are not on PATH for the subprocesses NOAH spawns.
@@ -371,6 +371,37 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
 
     sys.exit(rc)
 
+
+@cluster.command('clean-dns')
+@click.option('--domain', default=None, help='Default: the recorded one.')
+@click.option('--yes', is_flag=True, help='Do not ask before deleting.')
+def clean_dns(domain, yes):
+    """Delete the Cloudflare records NOAH created. Once the machines are gone, not before"""
+    import requests
+
+    from Scripts.installer.dns import delete_records, owned_records, read_records
+    from Scripts.installer.steps import fresh_store
+    store = fresh_store(Path.cwd())
+    domain = domain or (store.get_cluster_domain() if store else None) or ask('Domain', '--domain')
+    token = store.get_service_secrets('cloudflare').get('api_token') if store else None
+    if not token:
+        raise click.ClickException("No Cloudflare token recorded.")
+    try:
+        zone, records = read_records(token, domain)
+        owned = owned_records(records, domain)
+        if not owned:
+            click.echo(f"✅ No record of NOAH left under {domain}.")
+            return
+        for record in owned:
+            click.echo(f"  {record['type']:<5} {record['name']}")
+        if not yes:
+            agree(f"Delete these {len(owned)} records?", '--yes', abort=True)
+        delete_records(token, zone, owned)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except requests.RequestException as exc:
+        raise click.ClickException(f"Cloudflare: {type(exc).__name__}. Run it again.") from exc
+    click.echo(f"✅ {len(owned)} records deleted.")
 
 @cluster.command('welcome-mail')
 @click.option('--domain', default=None, help='Default: the domain recorded by `setup gitops`.')
@@ -1642,6 +1673,30 @@ def install_cmd(answers_path, prepare, yes, approved_plan):
     sys.exit(run_install(root, answers, prepare=prepare, approve=approve))
 
 
+@cli.command('uninstall')
+@click.option('--confirm-domain', default=None, metavar='DOMAIN',
+              help='The domain of the platform, instead of typing it when asked.')
+def uninstall_cmd(confirm_domain):
+    """Delete the machines, THEIR DATA AND BACKUPS, and the domain records"""
+    from Scripts.installer.runner import recorded_domain, run_uninstall
+    from Scripts.installer.steps import answers_file, deployed_target, load_answers
+
+    root = Path.cwd()
+    answers = load_answers(answers_file(root))
+    target, domain = deployed_target(root, answers), recorded_domain(root, answers)
+    if not target:
+        raise click.ClickException(
+            "No machine created by NOAH is recorded here. A server you installed yourself is "
+            "reset on the server: docs/DEPLOYMENT_GUIDE.md, Tearing down.")
+    if not domain:
+        raise click.ClickException("No domain is recorded: use `garage infra destroy`.")
+    click.echo(f"This deletes every machine of {domain} at {target}, storage included: "
+               "the data AND its backups. It cannot be undone.")
+    if (confirm_domain or ask('Type the domain to confirm', '--confirm-domain')) != domain:
+        raise click.UsageError(f"This is not the domain of the platform ({domain}). Nothing was deleted.")
+    sys.exit(run_uninstall(root, target, domain))
+
+
 @cli.command('web')
 @click.option('--port', default=8686, show_default=True, type=click.IntRange(1024, 65535))
 @click.option('--no-browser', is_flag=True, help='Print the address only.')
@@ -1658,7 +1713,7 @@ make_exclusive(
     garage_deploy_cmd, garage_provision_cmd, garage_nat_cmd, garage_infra_init,
     garage_infra_plan, garage_infra_apply, garage_infra_power, garage_infra_destroy,
     init, apply_secrets, initialize, reset, gitops, publish, backup_run_cmd,
-    backup_restore_cmd, install_cmd, secrets.commands['rotate'],
+    backup_restore_cmd, clean_dns, install_cmd, uninstall_cmd, secrets.commands['rotate'],
 )
 
 if __name__ == '__main__':

@@ -1,0 +1,19 @@
+# What noah.py needs to run, without the development tools. Versions follow the
+# floors of Scripts/utils/requirements.txt. After a change:
+#   uv pip compile container/requirements.in -c Scripts/utils/requirements.txt \
+#       --universal --python-version 3.13 --generate-hashes -o container/requirements.lock
+aiohttp
+ansible
+ansible-core
+click
+cryptography
+jinja2
+kubernetes
+pycryptodome
+python-dateutil
+pyyaml
+requests
+rich
+ruamel.yaml
+typer
+urllib3

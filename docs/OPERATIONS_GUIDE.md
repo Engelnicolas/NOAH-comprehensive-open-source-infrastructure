@@ -919,7 +919,9 @@ clone: `age -d <file> | tar -x`.
 `python3 noah.py web` opens a page on this machine only. Once a platform is installed, it
 starts the read-only commands (`cluster verify`, `cluster status`, `setup doctor`,
 `backup list`) and keeps their logs in `.noah/jobs/`, with the known secrets hidden.
-Destroying and restoring stay in the terminal.
+
+It also **restores** an application from a listed backup and **removes** the platform. Both
+ask you to type the domain. A restore cannot be stopped half-way from the page.
 
 Commands that change something run **one at a time**, in the terminal and in the page: the
 second one is refused and names the first (`.noah/lock`).
@@ -930,9 +932,9 @@ second one is refused and names the first (`.noah/lock`).
 
 | Group | Command | Purpose |
 |---|---|---|
-| *(top-level)* | `web` / `install` | [Guided installation](DEPLOYMENT_GUIDE.md#guided-installation), dashboard |
+| *(top-level)* | `web` / `install` / `uninstall` | [Guided installation](DEPLOYMENT_GUIDE.md#guided-installation), dashboard, [removal](DEPLOYMENT_GUIDE.md#tearing-down) |
 | `setup` | `initialize` / `gitops` / `publish` / `export-keys` / `doctor` / `reset` / `update-sops` | Environment, gitops, copies of the keys |
-| `cluster` | `bootstrap` / `add-nodes` / `status` / `verify` / `destroy` | Cluster lifecycle |
+| `cluster` | `bootstrap` / `add-nodes` / `status` / `verify` / `clean-dns` / `destroy` | Cluster lifecycle |
 | `flux` | `sync` / `status` / `logs` | Drive the FluxCD controllers |
 | `garage` | `deploy` / `provision` / `status` / `nat` / `admin *` / `infra *` | Object storage outside the cluster |
 | `backup` | `run` / `list` / `restore` | Databases, files and mail, to Garage |

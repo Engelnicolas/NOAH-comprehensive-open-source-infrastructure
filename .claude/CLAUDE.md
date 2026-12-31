@@ -43,6 +43,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
 | `Scripts/installer/` | `noah.py install` and `noah.py web` (DESIGN.md U): `steps.py` is the list of commands, `checks.py` what is looked at before spending, `jobs.py` the detached jobs and the masking of secrets, `web/` the pages. A renamed CLI option must follow in `steps.py` (tested) |
+| `container/` | `container/noah <command>`: `noah.py` in an image with every tool (U14-U16). Never publish a port, never copy the repository into the image |
 | `Scripts/utils/unattended.py` | `ask`/`agree` (never call `click.prompt`/`confirm` directly), `emit`, the `.noah/lock` shared by every modifying command (`make_exclusive` in `noah.py`), `run_to_completion` |
 | `Scripts/env_init/` | `setup initialize`, `setup doctor`, Cloudflare wizard |
 | `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
@@ -73,6 +74,7 @@ Specifications of work **not yet done** stay outside the repository, in `../Spec
 
 ```bash
 python3 noah.py web | install            # guided installation (never run for real yet)
+python3 noah.py uninstall                # machines, data, backups, DNS records; asks for the domain
 python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflare wizard (apt-only)
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
@@ -177,6 +179,7 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Provisioning Job image | `python:3.12-slim` | `gitops/**/provision*-job.yaml` |
 | OpenTofu / AWS provider | ≥ 1.10 / ≥ 5.86.0 (lock: 6.73.0) | `Infra/aws/main.tf`, `Infra/aws/.terraform.lock.hcl` (committed) |
 | Python dependencies | floors | `Scripts/utils/requirements.txt` |
+| Tools of the container (kubectl, sops, age, tofu, flux) | fixed, with SHA-256 | `container/Containerfile`, `tools.sha256`; Flux must match the cluster (tested); Python: `requirements.lock`, command in `requirements.in` |
 
 When you bump a version, update the table in the main README too (for Flux, also the
 badge at the top of the README).

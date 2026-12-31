@@ -83,7 +83,7 @@ disk (two, mirrored, in production), GA kernel (never HWE: ZFS must keep up with
 - `setup initialize` installs the system tools with **`apt` only**. On any other
   workstation (Fedora, macOS…) it warns and continues: install the binaries yourself
   (user-space copies in `~/.local/bin` are enough), then run
-  `setup initialize --skip-deps`.
+  `setup initialize --skip-deps`. Or use the [container](#in-a-container), which has them all.
 
 **Accounts and tokens**
 
@@ -174,6 +174,50 @@ python3 noah.py install                                    # shows the plan, ask
 
 `target` is `ovh`, `aws` or `existing`; the last one needs `node` and `node_ip`, and
 accepts `ssh_user` and `ssh_key`. `--yes` skips the question before creating the machines.
+
+### In a container
+
+`container/noah` runs any NOAH command in an image that holds every tool at a fixed
+version. It replaces `setup initialize` on Linux distributions without `apt`:
+
+```bash
+container/noah web                  # builds the image the first time (about 1.4 GB)
+container/noah cluster verify       # any other command
+```
+
+- It needs Podman (without root) or Docker, on **Linux**. macOS and Windows are untried:
+  there the container has its own network, and the page would not be reachable.
+- The repository is mounted, not copied: keys, state and logs stay where they were, and
+  `noah.py` can be used on the same clone outside the container.
+- It sees the repository, `~/.ssh`, and when they exist `~/.gitconfig`, `~/.ovh.conf`,
+  `~/.aws` and your SSH agent. Nothing else of your files, and no privilege on the machine.
+- `git push` must work with SSH or `~/.git-credentials`: credential helpers such as `gh`
+  are not in the image.
+- **Closing the page or the terminal does not stop an installation**: the container waits
+  for it. `container/noah web` again gives the address back. `podman stop` waits up to an
+  hour; `podman kill` does not wait and can leave machines billed outside the state.
+
+### On an administration machine
+
+For an installation that does not depend on your laptop staying on, run NOAH on a small
+machine of its own.
+
+1. **A Linux machine**, 2 GB of memory and 10 GB of disk, with a fixed public address. Not
+   a node of the platform, nor in the same provider account if you can: it holds the keys
+   that can delete it. Encrypt its disk, and open SSH only, by key.
+2. Install `git` and `podman`, then, as an ordinary user:
+   ```bash
+   ssh-keygen -t ed25519                     # this machine's key: allow it to push to your repository
+   git config --global user.name  "<name>"
+   git config --global user.email "<email>"
+   git clone git@github.com:<you>/<your-repository>.git noah && cd noah
+   container/noah web
+   ```
+3. **From your own computer**: `ssh -L 8686:127.0.0.1:8686 <user>@<machine>`, then open the
+   address printed in step 2.
+4. The operator address asked by the installer is **that machine's**, not yours.
+5. [Copy the keys](OPERATIONS_GUIDE.md#disaster-recovery) off it as well: losing this
+   machine without a copy means losing the platform.
 
 ---
 
@@ -574,13 +618,26 @@ How users get a mailbox, how the notification relay works and the known limits:
 
 ## Tearing down
 
+**On OVHcloud or AWS**, one command deletes the machines, then the domain records NOAH
+created. It asks for the domain, and the web page (*Remove*) does the same:
+
+```bash
+python3 noah.py uninstall
+```
+
+> **The backups go too**: they are on the storage machines. Download first what you want
+> to keep.
+
+If it stops half-way, run it again: it continues with what is left. It leaves the keys on this machine, the repository, and its "NOAH FluxCD deploy key", to
+delete in the GitHub settings. On AWS, still check the Spot requests as below. The rest of
+this section is for a server you installed yourself, and for doing it by hand.
+
 ```bash
 python3 noah.py garage infra destroy --operator-cidr <cidr>   # --auto-approve without a terminal
 aws ec2 describe-spot-instance-requests --filters Name=state,Values=open,active --region eu-west-3
 ```
 
-Keep the step 1 `TF_VAR_*` exports (and the mail ones, if set): `destroy` needs the same
-variables. The second command must return nothing: a persistent Spot request that survives
+The second command must return nothing: a persistent Spot request that survives
 relaunches an instance outside the state. The AWS provider ≥ 5.86.0 (pinned) cancels the
 requests of the instances it destroys. **Do not terminate the instances from the console
 first**: OpenTofu then drops them from its state at refresh and never cancels their
@@ -590,8 +647,9 @@ the instance it launched. On OVHcloud, add `--target ovh`; the second command do
 
 **DNS records outlive the cluster.** external-dns deletes records only while it runs;
 once the machines are gone, the A records still point at the released address, which
-the provider can hand to someone else. Delete them in Cloudflare, or delete the Ingresses and
-DNSEndpoints and let external-dns clean up *before* destroying.
+the provider can hand to someone else. `python3 noah.py cluster clean-dns` lists and deletes
+those external-dns marked as NOAH's, and no other. Run it *after* destroying: a live
+external-dns creates them again.
 The "NOAH FluxCD deploy key" also stays in the GitHub repository settings: delete it there.
 
 **A domain left without mail** can be protected from spoofing by two hand-made TXT records:

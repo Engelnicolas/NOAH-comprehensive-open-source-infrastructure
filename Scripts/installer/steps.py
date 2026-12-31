@@ -198,6 +198,31 @@ def steps_for(answers: Answers, root: Path) -> list[Step]:
     return steps
 
 
+def deployed_target(root: Path, answers: Answers) -> str:
+    """The provider holding machines NOAH created, "" when there is none.
+
+    The inventory says so: a platform installed by hand has no answers. A removal
+    that failed counts too: OpenTofu deletes the inventory before the machines.
+    """
+    unfinished = root / ".noah" / "removing"
+    if unfinished.exists():
+        return unfinished.read_text()
+    found = [t for t in CLOUDS if (root / "Infra" / t / "infra-inventory.json").exists()]
+    return answers.target if answers.target in found else found[0] if len(found) == 1 else ""
+
+
+def uninstall_steps(target: str, domain: str) -> list[Step]:
+    """Machines first: external-dns would create the records again while it runs."""
+    return [
+        # The prefix is required and checked by OpenTofu, but destroying uses
+        # no address: this one is reserved for documentation.
+        Step("destroy", "Delete the machines", [
+            "garage", "infra", "destroy", f"--target={target}", "--operator-cidr=192.0.2.1/32",
+            "--auto-approve"]),
+        Step("dns", "Delete the domain records", ["cluster", "clean-dns", f"--domain={domain}", "--yes"]),
+    ]
+
+
 class Journal:
     """Which steps succeeded, and for which answers and machines.
 

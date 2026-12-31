@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The tools NOAH drives, at fixed versions. Not NOAH itself, and no secret: the
+# repository is mounted by container/noah, which also builds this image.
+#
+# Every download is checked against the SHA-256 published with the release (age
+# publishes none: computed from its release files on 31 December 2026).
+FROM docker.io/library/python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+
+# Debian stable, security updates included: the one part not at a fixed version.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends awscli ca-certificates curl git openssh-client openssl tini \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY tools.sha256 /tmp/tools/tools.sha256
+RUN set -eu; cd /tmp/tools; arch="$(dpkg --print-architecture)"; \
+    get() { curl -fsSL --retry 3 -o "$1" "$2"; grep " $1\$" tools.sha256 | sha256sum -c -; }; \
+    gh=https://github.com; \
+    get "kubectl-1.31.14-$arch" "https://dl.k8s.io/release/v1.31.14/bin/linux/$arch/kubectl"; \
+    get "sops-v3.13.3.linux.$arch" "$gh/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.$arch"; \
+    get "age-v1.3.2-linux-$arch.tar.gz" "$gh/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-$arch.tar.gz"; \
+    get "tofu_1.13.9_linux_$arch.tar.gz" "$gh/opentofu/opentofu/releases/download/v1.13.9/tofu_1.13.9_linux_$arch.tar.gz"; \
+    get "flux_2.10.2_linux_$arch.tar.gz" "$gh/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_linux_$arch.tar.gz"; \
+    install -m 0755 "kubectl-1.31.14-$arch" /usr/local/bin/kubectl; \
+    install -m 0755 "sops-v3.13.3.linux.$arch" /usr/local/bin/sops; \
+    tar -xzf "age-v1.3.2-linux-$arch.tar.gz" --strip-components=1 -C /usr/local/bin age/age age/age-keygen; \
+    tar -xzf "tofu_1.13.9_linux_$arch.tar.gz" -C /usr/local/bin tofu; \
+    tar -xzf "flux_2.10.2_linux_$arch.tar.gz" -C /usr/local/bin flux; \
+    rm -rf /tmp/tools
+
+COPY requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.lock \
+ && rm /tmp/requirements.lock
+
+ENV NOAH_CONTAINER=1 PYTHONDONTWRITEBYTECODE=1
+# tini passes the signals on and reaps what Ansible leaves behind.
+ENTRYPOINT ["tini", "--", "python3", "noah.py"]

@@ -3,6 +3,7 @@
 import json
 import os
 import pty
+import re
 import shutil
 import signal
 import subprocess
@@ -15,7 +16,8 @@ import pytest
 from click.testing import CliRunner
 
 import noah
-from Scripts.installer import checks, escrow, publish, runner
+from Scripts.backup import backup_ops
+from Scripts.installer import checks, dns, escrow, publish, runner
 from Scripts.installer.jobs import Busy, Jobs, Masker
 from Scripts.installer.steps import (
     TARGETS,
@@ -25,6 +27,7 @@ from Scripts.installer.steps import (
     plan_file,
     save_answers,
     steps_for,
+    uninstall_steps,
 )
 from Scripts.utils import unattended
 
@@ -245,7 +248,9 @@ class TestJobs:
     def test_killed_supervisor_reads_as_interrupted(self, root):
         jobs = Jobs(root)
         job = jobs.start("test", [sys.executable, "-c", "import time; time.sleep(30)"])
-        os.killpg(int((jobs.folder / job / "group").read_text()), signal.SIGKILL)
+        found = subprocess.run(["pgrep", "-f", f"installer.jobs {jobs.folder / job}"],
+                               capture_output=True, text=True, check=True)
+        os.killpg(int(found.stdout.split()[0]), signal.SIGKILL)
         assert finished(jobs, job)["state"] == "interrupted"
 
 
@@ -378,3 +383,108 @@ def test_approval_is_tied_to_the_plan(root):
     digest = runner.plan_digest(plan_file(root, answers()))
     assert runner_cli.invoke(noah.cli, ["install", f"--approved-plan={digest}"]).exit_code == 0
     assert json.loads((root / ".noah/journal.json").read_text())["apply"]
+
+
+class TestRemoval:
+    @staticmethod
+    def zone():
+        mark = '"heritage=external-dns,external-dns/owner=noah,external-dns/resource=x"'
+        rows = [("A", "auth.example.com", "1.2.3.4"), ("TXT", "a-edns.auth.example.com", mark),
+                ("TXT", "example.com", '"v=spf1 mx -all"'), ("TXT", "txt-edns.example.com", mark),
+                ("TXT", "example.com", '"google-site-verification=x"'),
+                ("A", "www.example.com", "5.6.7.8"),
+                ("A", "blog.example.com", "5.6.7.8"),
+                ("TXT", "a-edns.blog.example.com", mark.replace("owner=noah", "owner=other")),
+                ("A", "auth.other-example.com", "1.1.1.1"), ("TXT", "a-edns.auth.other-example.com", mark)]
+        return [{"id": str(n), "type": t, "name": name, "content": c} for n, (t, name, c) in enumerate(rows)]
+
+    def test_only_records_marked_by_noah_are_deleted(self):
+        owned = dns.owned_records(self.zone(), "example.com")
+        assert [(r["type"], r["name"]) for r in owned] == [
+            ("A", "auth.example.com"), ("TXT", "example.com"),
+            ("TXT", "a-edns.auth.example.com"), ("TXT", "txt-edns.example.com")]
+        assert "google" not in str(owned)
+
+    def test_marks_follow_the_configuration_of_external_dns(self):
+        values = (REPO / "gitops/infrastructure/external-dns/helmrelease.yaml").read_text()
+        assert 'txtPrefix: "%{record_type}-edns."' in values and "txtOwnerId: noah" in values
+
+    @pytest.fixture
+    def deployed(self, root):
+        (root / "Infra/ovh").mkdir(parents=True)
+        (root / "Infra/ovh/infra-inventory.json").write_text("{}")
+        save_answers(root, answers())
+        return root
+
+    @pytest.mark.parametrize("typed", ("other.com", ""))
+    def test_wrong_domain_deletes_nothing(self, deployed, typed):
+        result = CliRunner().invoke(noah.cli, ["uninstall", f"--confirm-domain={typed}"])
+        assert result.exit_code != 0 and calls(deployed) == []
+
+    def test_records_go_after_the_machines(self, deployed):
+        (deployed / ".noah/journal.json").write_text("{}")
+        result = CliRunner().invoke(noah.cli, ["uninstall", "--confirm-domain=example.com"])
+        assert result.exit_code == 0, result.output
+        assert [c.split(" --")[0] for c in calls(deployed)] == ["garage infra destroy", "cluster clean-dns"]
+        assert not (deployed / ".noah/journal.json").exists() and (deployed / ".noah/answers.json").exists()
+
+    def test_failed_destroy_keeps_the_records(self, deployed):
+        (deployed / "broken").write_text("infra destroy")
+        command = ["uninstall", "--confirm-domain=example.com"]
+        assert CliRunner().invoke(noah.cli, command).exit_code == 1
+        assert not any("clean-dns" in c for c in calls(deployed))
+        # OpenTofu deletes the inventory first: what is left must still be reachable.
+        (deployed / "Infra/ovh/infra-inventory.json").unlink()
+        (deployed / "broken").unlink()
+        assert CliRunner().invoke(noah.cli, command).exit_code == 0
+        assert "--target=ovh" in calls(deployed)[0]
+        assert CliRunner().invoke(noah.cli, command).exit_code == 1  # nothing left
+
+    def test_nothing_recorded_nothing_deleted(self, root):
+        save_answers(root, answers("existing"))
+        result = CliRunner().invoke(noah.cli, ["uninstall", "--confirm-domain=example.com"])
+        assert result.exit_code == 1 and calls(root) == []
+
+    def test_steps_are_commands_noah_accepts(self):
+        for step in uninstall_steps("ovh", "example.com"):
+            command, args, context = noah.cli, list(step.args), click.Context(noah.cli)
+            while isinstance(command, click.Group):
+                _, command, args = command.resolve_command(context, args)
+            command.make_context(step.id, args, parent=context)
+
+
+def test_snapshots_are_read_from_the_output_of_restic():
+    table = ("ID        Time                 Host       Tags\n" + "-" * 50 + "\n"
+             "834e4bdf  2026-12-29 01:10:12  nextcloud\n0a1b2c3d  2026-12-30 01:10:09  nextcloud\n"
+             + "-" * 50 + "\n2 snapshots\n")
+    assert backup_ops._SNAPSHOT.findall(table) == [
+        ("834e4bdf", "2026-12-29 01:10:12"), ("0a1b2c3d", "2026-12-30 01:10:09")]
+
+
+class TestContainer:
+    FOLDER = REPO / "container"
+
+    def test_every_download_is_checked(self):
+        text = (self.FOLDER / "Containerfile").read_text()
+        sums = (self.FOLDER / "tools.sha256").read_text()
+        names = [n.replace("$arch", "amd64") for n in re.findall(r'get "([^"]+)"', text)]
+        assert len(names) == 5
+        for name in names:
+            assert re.search(rf"^[0-9a-f]{{64}}  {re.escape(name)}$", sums, re.MULTILINE), name
+        assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", text, re.MULTILINE) and "--require-hashes" in text
+
+    def test_flux_matches_the_cluster(self):
+        flux = re.search(r"flux_([0-9.]+)_linux", (self.FOLDER / "tools.sha256").read_text())[1]
+        assert f"v{flux}" in (REPO / "clusters/production/flux-system/gotk-components.yaml").read_text()
+
+    def test_nothing_is_published(self):
+        """QU4: with the host's network, the page stays on 127.0.0.1 and no port can be opened."""
+        launcher = (self.FOLDER / "noah").read_text().partition("args=(")[2]
+        assert "--network=host" in launcher
+        assert not re.search(r"--publish|\s-p\s|0\.0\.0\.0|--privileged", launcher)
+
+    def test_lock_covers_what_noah_needs(self):
+        lock = (self.FOLDER / "requirements.lock").read_text()
+        for line in (self.FOLDER / "requirements.in").read_text().splitlines():
+            if line and not line.startswith("#"):
+                assert re.search(rf"^{re.escape(line.replace('.', '-'))}==", lock, re.MULTILINE), line

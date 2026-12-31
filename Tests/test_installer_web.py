@@ -6,7 +6,7 @@ import re
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from Scripts.installer import checks
+from Scripts.installer import checks, dns
 from Scripts.installer.steps import load_answers, plan_file, save_answers
 from Scripts.installer.web import app as webapp
 from Tests.test_installer import answers, root  # noqa: F401  (fixture)
@@ -23,7 +23,7 @@ def offline(root, monkeypatch):  # noqa: F811
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GIT_TOKEN", raising=False)
     monkeypatch.setattr(checks, "before_spending", lambda *_: [checks.Check("dns", "Domain", checks.OK, "ready")])
-    monkeypatch.setattr(checks, "cloudflare_zones", lambda token: {"example.com": "1"})
+    monkeypatch.setattr(dns, "cloudflare_zones", lambda token: {"example.com": "1"})
     monkeypatch.setattr(checks, "origin", lambda _: ("github.com", "me", "noah"))
 
 
@@ -122,7 +122,7 @@ def test_a_secret_goes_in_by_stdin_and_never_comes_back(root, monkeypatch):  # n
         assert installer.github_token == "planted-github"
         assert not any("planted-github" in p.read_text() for p in (root / ".noah").rglob("*") if p.is_file())
 
-        monkeypatch.setattr(checks, "cloudflare_zones", lambda _: (_ for _ in ()).throw(ValueError("refused")))
+        monkeypatch.setattr(dns, "cloudflare_zones", lambda _: (_ for _ in ()).throw(ValueError("refused")))
         reply = await client.post("/install/accounts/cloudflare", headers=headers, data={"token": "planted-bad"})
         text = await reply.text()
         assert reply.status == 422 and "refused" in text and "planted" not in text
@@ -174,3 +174,66 @@ def test_finish_needs_the_keys_saved_elsewhere(root):  # noqa: F811
         await client.post("/install/confirm", headers={**ORIGIN, **client.auth}, data={"copied": "on"})
         assert installer.escrowed()
     browse(root, scenario)
+
+
+@pytest.fixture
+def platform(root, monkeypatch):  # noqa: F811
+    save_answers(root, answers())
+    (root / "Infra/ovh").mkdir(parents=True)
+    (root / "Infra/ovh/infra-inventory.json").write_text('{"compute_node": {"public_ip": "198.51.100.9"}}')
+    (root / "noah.py").write_text(
+        "import sys\nfrom Scripts.utils.unattended import emit\nopen('calls','a').write(' '.join(sys.argv[1:])+'\\n')\n"
+        "emit('snapshots', items=[{'id': '834e4bdf', 'time': '2026-12-29 01:10:12'}])\n")
+    return root
+
+
+async def ended(installer) -> dict:
+    for _ in range(100):
+        job = installer.jobs.list()[0]
+        if job["state"] != "running":
+            return job
+        await asyncio.sleep(0.1)
+    raise AssertionError("still running")
+
+
+def test_removal_needs_the_domain(platform):
+    async def scenario(client, installer):
+        headers = {**ORIGIN, **client.auth}
+        assert "example.com" in await (await client.get("/remove", headers=headers)).text()
+        for typed in ("", "example.org", "EXAMPLE.COM"):
+            assert (await client.post("/remove", headers=headers, data={"domain": typed})).status == 422
+        assert installer.jobs.list() == []
+        reply = await client.post("/remove", headers=headers, data={"domain": "example.com"})
+        assert reply.status == 200 and "Delete the machines" in await reply.text()
+        await ended(installer)
+        assert (platform / "calls").read_text() == "uninstall --confirm-domain=example.com\n"
+    browse(platform, scenario)
+
+
+def test_removal_is_not_offered_without_machines(root):  # noqa: F811
+    save_answers(root, answers("existing"))
+
+    async def scenario(client, _):
+        text = await (await client.get("/remove", headers={**HOST, **client.auth})).text()
+        assert "<form" not in text
+    browse(root, scenario)
+
+
+def test_restore_needs_a_listed_backup_and_the_domain(platform):
+    async def scenario(client, installer):
+        headers = {**ORIGIN, **client.auth}
+        good = {"snapshot": "834e4bdf", "domain": "example.com"}
+        assert (await client.post("/restore/nextcloud", headers=headers, data=good)).status == 422  # not listed yet
+        await client.post("/jobs", headers=headers, data={"action": "backup-nextcloud"})
+        await ended(installer)
+        assert "834e4bdf" in await (await client.get("/restore/nextcloud", headers=headers)).text()
+        for wrong in ({**good, "domain": "x"}, {**good, "snapshot": "latest"}, {**good, "snapshot": "--yes"}):
+            assert (await client.post("/restore/nextcloud", headers=headers, data=wrong)).status == 422
+        assert (await client.get("/restore/redis", headers=headers)).status == 404
+        reply = await client.post("/restore/nextcloud", headers=headers, data=good)
+        assert reply.status == 200 and "/cancel" not in await reply.text()
+        job = await ended(installer)
+        assert (await client.post(f"/jobs/{job['id']}/cancel", headers=headers)).status == 409
+        assert (platform / "calls").read_text().splitlines()[-1] == \
+            "backup restore nextcloud --snapshot=834e4bdf --yes"
+    browse(platform, scenario)

@@ -9,6 +9,7 @@ from the server's memory:
                     log           output, secrets masked
                     events.jsonl  progress events
                     result.json   exit code, once finished
+                    cancelled     present once a stop was asked
                     alive         locked while the supervisor lives
 """
 
@@ -21,6 +22,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -112,11 +114,10 @@ class Jobs:
         # Locked here and inherited, so there is no moment when the job looks dead.
         with (folder / "alive").open("w") as alive:
             fcntl.flock(alive, fcntl.LOCK_EX)
-            supervisor = subprocess.Popen(
+            subprocess.Popen(
                 [sys.executable, "-m", "Scripts.installer.jobs", str(folder)],
                 cwd=self.root, env=environment, start_new_session=True, pass_fds=(alive.fileno(),),
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        write_private(folder / "group", str(supervisor.pid))
         return job_id
 
     def get(self, job_id: str) -> dict | None:
@@ -168,16 +169,25 @@ class Jobs:
         return [json.loads(line) for line in text[:text.rfind("\n") + 1].splitlines()]
 
     def cancel(self, job_id: str) -> None:
-        """Ctrl-C, once. Never harder: a killed OpenTofu forgets machines that are billed."""
+        """Ctrl-C, once. Never harder: a killed OpenTofu forgets machines that are billed.
+
+        Asked through a file: a container numbers processes its own way, and a
+        number read from outside could be someone else's.
+        """
         folder = self.folder / job_id
         job = self.get(job_id)
         if job and job["state"] == "running" and not (folder / "cancelled").exists():
-            (folder / "cancelled").touch(mode=0o600)
-            os.killpg(int((folder / "group").read_text()), signal.SIGINT)
+            (folder / "cancelled").touch(mode=0o600)  # the supervisor sees it
 
 
 def _private_append(path: Path):
     return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8")
+
+
+def _obey_cancel(folder: Path) -> None:
+    while not (folder / "cancelled").exists():
+        time.sleep(0.3)
+    os.killpg(0, signal.SIGINT)
 
 
 def supervise(root: Path, folder: Path) -> None:
@@ -188,6 +198,7 @@ def supervise(root: Path, folder: Path) -> None:
     with _private_append(folder / "log") as log, _private_append(folder / "events.jsonl") as events:
         process = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        threading.Thread(target=_obey_cancel, args=(folder,), daemon=True).start()
         for raw in process.stdout:
             line = _ANSI.sub("", raw)
             try:

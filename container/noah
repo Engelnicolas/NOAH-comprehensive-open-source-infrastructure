@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# noah.py in a container that holds every tool it needs, on Linux:
+#
+#   container/noah web                 the installer, on http://127.0.0.1:8686
+#   container/noah cluster verify      any other NOAH command
+#
+# Podman without root, or Docker (NOAH_ENGINE=docker to choose).
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+here="$root/container"
+engine="${NOAH_ENGINE:-$(command -v podman || command -v docker || true)}"
+[ -n "$engine" ] || { echo "Install podman or docker first." >&2; exit 1; }
+[ "$(id -u)" != 0 ] || { echo "Run this as your own user, not as root." >&2; exit 1; }
+
+# Named after its contents: a changed version builds a new image by itself.
+image="localhost/noah-tools:$(cat "$here"/{Containerfile,tools.sha256,requirements.lock} | sha256sum | cut -c1-12)"
+if ! "$engine" image inspect "$image" >/dev/null 2>&1; then
+  echo "Building $image, once (about 1.4 GB)..." >&2
+  "$engine" build -t "$image" -f "$here/Containerfile" "$here" >&2
+fi
+
+mkdir -p -m 700 "$root/.noah" "$HOME/.ssh"
+# ssh refuses a user it cannot name, and finds ~/.ssh from this file.
+{ echo "root:x:0:0:root:/root:/bin/sh"; getent passwd "$(id -u)" || echo "noah:x:$(id -u):$(id -g)::$HOME:/bin/sh"; } \
+  > "$root/.noah/passwd"
+
+args=(
+  run --rm --read-only --cap-drop=all --security-opt=no-new-privileges
+  # The host's network: NOAH keeps listening on 127.0.0.1 only, and there is no
+  # port to publish, so none can be published to everyone by mistake.
+  --network=host
+  # Reads your files without relabelling them for SELinux.
+  --security-opt=label=disable
+  # A stop waits for a running installation (web interface). Never kill OpenTofu.
+  --stop-timeout=3600
+  # Same paths inside as outside: recorded ones stay valid both ways.
+  --workdir "$root" --env "HOME=$HOME"
+  --tmpfs /tmp:mode=1777 --tmpfs "$HOME:mode=1777"
+  --volume "$root:$root" --volume "$HOME/.ssh:$HOME/.ssh"
+  --volume "$root/.noah/passwd:/etc/passwd:ro"
+)
+case "$("$engine" --version)" in
+  *odman*) args+=(--userns=keep-id --passwd=false) ;;
+  *) args+=(--user "$(id -u):$(id -g)") ;;
+esac
+for file in .gitconfig .config/git .git-credentials .ovh.conf; do
+  [ ! -e "$HOME/$file" ] || args+=(--volume "$HOME/$file:$HOME/$file:ro")
+done
+[ ! -d "$HOME/.aws" ] || args+=(--volume "$HOME/.aws:$HOME/.aws")   # `aws login` renews its files
+if [ -S "${SSH_AUTH_SOCK:-}" ]; then
+  args+=(--volume "$SSH_AUTH_SOCK:/run/ssh-agent" --env SSH_AUTH_SOCK=/run/ssh-agent)
+fi
+# By name only: a value here would show in the process list.
+while IFS= read -r name; do args+=(--env "$name"); done \
+  < <(compgen -e | grep -E '^(GITHUB_TOKEN|GIT_TOKEN|(AWS|OVH|TF_VAR|NOAH)_.*)$' | grep -v '^NOAH_ENGINE$')
+if [ -t 0 ] && [ -t 1 ]; then args+=(-it); else args+=(-i); fi
+
+exec "$engine" "${args[@]}" "$image" "$@"

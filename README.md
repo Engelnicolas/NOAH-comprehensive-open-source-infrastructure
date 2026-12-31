@@ -140,6 +140,9 @@ python3 noah.py web        # seven screens, on http://127.0.0.1:8686, this machi
 python3 noah.py install    # the same in the terminal
 ```
 
+Without `apt`, or to keep the tools off your machine, `container/noah web` does it in a
+container (Linux, Podman or Docker).
+
 The guided installation is new and **has not yet installed a real platform**. See the
 [Deployment Guide](docs/DEPLOYMENT_GUIDE.md#guided-installation).
 
@@ -217,10 +220,11 @@ today.
 noah.py
 ├── web           the installer in a browser, on this machine only
 ├── install       the whole installation, or what is left of it
+├── uninstall     deletes the machines, their data and backups, the domain records
 ├── setup         initialize · gitops · publish · export-keys · doctor · update-sops · reset
 ├── garage        admin {init, show, set-cloud} · infra {init, plan, apply, power, destroy}
 │                 nat · deploy · provision · status
-├── cluster       bootstrap · verify · status · add-nodes · destroy
+├── cluster       bootstrap · verify · status · add-nodes · clean-dns · destroy
 ├── flux          sync · status · logs
 ├── secrets       canonical · apply · rotate · generate · validate · regenerate · init
 ├── password      show-password · new
@@ -243,6 +247,7 @@ NOAH/
 ├── Infra/                   OpenTofu: aws/ (written), baremetal/ (inventory only)
 ├── clusters/production/     Flux Kustomizations: the reconciliation root
 ├── gitops/                  what Flux reconciles: infrastructure/, apps/, apps-extra/
+├── container/               noah.py with all its tools, in a container
 ├── Tests/                   pytest suite
 ├── docs/                    guides and the diagrams in docs/images/
 ├── Age/  Secrets/  Kube/    local only, gitignored: identities, stores, kubeconfig

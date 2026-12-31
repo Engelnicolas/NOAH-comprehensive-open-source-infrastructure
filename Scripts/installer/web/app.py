@@ -12,6 +12,8 @@ import asyncio
 import json
 import os
 import secrets
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -26,26 +28,28 @@ import requests
 from aiohttp import web
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from Scripts.installer import checks
+from Scripts.installer import checks, dns
 from Scripts.installer.escrow import DOMAINS
 from Scripts.installer.jobs import Busy, Jobs
 from Scripts.installer.publish import waiting_commits
-from Scripts.installer.runner import plan_digest, read_plan
+from Scripts.installer.runner import plan_digest, read_plan, recorded_domain
 from Scripts.installer.steps import (
     SERVICES,
     Answers,
     Journal,
     answers_file,
     cluster_deployed,
+    deployed_target,
     fresh_store,
     inventory_file,
     load_answers,
     plan_file,
     save_answers,
     steps_for,
+    uninstall_steps,
     write_private,
 )
-from Scripts.utils.unattended import lock_holder
+from Scripts.utils.unattended import lock_holder, state_dir
 
 HERE = Path(__file__).parent
 IDLE_SECONDS = 30 * 60
@@ -70,7 +74,8 @@ ACTIONS = {
     "backup-nextcloud": ("List the Nextcloud backups", ["backup", "list", "nextcloud"]),
     "backup-stalwart": ("List the Stalwart backups", ["backup", "list", "stalwart"]),
 }
-INSTALL, PREPARE = "Installation", "Preparation"
+INSTALL, PREPARE, REMOVE = "Installation", "Preparation", "Removal"
+RESTORE = {app: f"Restore of {app.capitalize()}" for app in ("authentik", "nextcloud", "stalwart")}
 
 
 class Installer:
@@ -125,6 +130,8 @@ class Installer:
         # started outside this site.
         response = self.page("login", ok=True)
         response.set_cookie(COOKIE, session, httponly=True, samesite="Strict", path="/")
+        if (self.root / ".noah" / "web-address").exists():
+            write_private(self.root / ".noah" / "web-address", self.login_url())
         click.echo(f"Signed in. For another browser: {self.login_url()}")
         return response
 
@@ -141,6 +148,7 @@ class Installer:
             address=store.get_node_public_ip() if store else "",
             backups=bool(store and store.get_garage_endpoint()), services=services,
             jobs=jobs[:8], running=next((j for j in jobs if j["state"] == "running"), None),
+            machines=deployed_target(self.root, answers),
             busy=lock_holder(self.root), escrowed=self.escrowed(), actions=ACTIONS,
             started=answers_file(self.root).exists(), last_verify=self.last_job(ACTIONS["verify"][0]))
 
@@ -233,7 +241,7 @@ class Installer:
         ok, message = True, ""
         try:
             if account == "cloudflare":
-                await asyncio.to_thread(checks.cloudflare_zones, form.get("token", ""))
+                await asyncio.to_thread(dns.cloudflare_zones, form.get("token", ""))
                 ok, message = await self.command("--stdin", stdin=form["token"],
                                                  script="Scripts/security/set_cloudflare_token.py")
             elif account == "github":
@@ -263,7 +271,7 @@ class Installer:
             store = fresh_store(self.root)
             token = store.get_service_secrets("cloudflare").get("api_token") if store else None
             try:
-                return sorted(checks.cloudflare_zones(token)) if token else []
+                return sorted(dns.cloudflare_zones(token)) if token else []
             except (ValueError, requests.RequestException):
                 return []
         return await asyncio.to_thread(read)
@@ -373,6 +381,61 @@ class Installer:
         write_private(self.root / ".noah" / "escrowed", datetime.now().isoformat())
         raise web.HTTPSeeOther("/")
 
+    # --- what cannot be undone: the domain has to be typed ---
+
+    def snapshots(self, app: str) -> tuple[dict | None, list[dict]]:
+        """The last successful listing of the backups, and what it found, newest first."""
+        job = next((j for j in self.jobs.list()
+                    if j["name"] == ACTIONS[f"backup-{app}"][0] and j["state"] == "done"), None)
+        found = [e["items"] for e in self.jobs.events(job["id"]) if e["event"] == "snapshots"] if job else []
+        return job, sorted(found[-1], key=lambda s: s["time"], reverse=True) if found else []
+
+    async def restore(self, request: web.Request, error: str = "") -> web.Response:
+        app = request.match_info["app"]
+        if app not in RESTORE:
+            raise web.HTTPNotFound
+        listing, snapshots = self.snapshots(app)
+        domain = await asyncio.to_thread(recorded_domain, self.root, self.answers())
+        return self.page("restore", status=422 if error else 200, app=app, error=error, domain=domain,
+                         listing=listing, snapshots=snapshots)
+
+    async def start_restore(self, request: web.Request) -> web.Response:
+        app, form = request.match_info["app"], await request.post()
+        if app not in RESTORE:
+            raise web.HTTPNotFound
+        domain = await asyncio.to_thread(recorded_domain, self.root, self.answers())
+        snapshot = form.get("snapshot", "")
+        if snapshot not in [s["id"] for s in self.snapshots(app)[1]]:
+            return await self.restore(request, "Choose a backup.")
+        if not domain or str(form.get("domain", "")).strip() != domain:
+            return await self.restore(request, "This is not the domain of the platform. Nothing was changed.")
+        return self.launch(RESTORE[app], [sys.executable, "noah.py", "backup", "restore", app,
+                                          f"--snapshot={snapshot}", "--yes"])
+
+    async def remove(self, request: web.Request, error: str = "") -> web.Response:
+        def read():
+            answers = self.answers()
+            target, domain = deployed_target(self.root, answers), recorded_domain(self.root, answers)
+            store, records = fresh_store(self.root), None
+            token = store.get_service_secrets("cloudflare").get("api_token") if store else None
+            if target and domain and token:
+                try:
+                    records = dns.owned_records(dns.read_records(token, domain)[1], domain)
+                except (ValueError, requests.RequestException):
+                    pass  # said on the page
+            return target, domain, records
+        target, domain, records = await asyncio.to_thread(read)
+        return self.page("remove", status=422 if error else 200, target=target, domain=domain,
+                         records=records, error=error, escrowed=self.escrowed())
+
+    async def start_remove(self, request: web.Request) -> web.Response:
+        typed = str((await request.post()).get("domain", "")).strip()
+        domain = await asyncio.to_thread(recorded_domain, self.root, self.answers())
+        if not domain or typed != domain:
+            return await self.remove(request, "This is not the domain of the platform. Nothing was deleted.")
+        # Compared again by the command, with the domain recorded at that moment.
+        return self.launch(REMOVE, [sys.executable, "noah.py", "uninstall", f"--confirm-domain={typed}"])
+
     # --- jobs ---
 
     def job(self, request: web.Request) -> dict:
@@ -388,6 +451,8 @@ class Installer:
             answers = self.answers()
             steps = [{"id": s.id, "title": s.title, "status": "todo"} for s in steps_for(answers, self.root)
                      if s.prepare or job["name"] == INSTALL]
+        elif job["name"] == REMOVE:
+            steps = [{"id": s.id, "title": s.title, "status": "todo"} for s in uninstall_steps("", "")]
         for event in self.jobs.events(job["id"]):
             kind = event["event"]
             if kind == "step":
@@ -410,7 +475,9 @@ class Installer:
 
     async def show_job(self, request: web.Request) -> web.Response:
         job = self.job(request)
-        return self.page("job", stage="run" if job["name"] in (INSTALL, PREPARE) else "job", job=job, progress=self.progress(job), log=self.jobs.log(job["id"]),
+        restored = next((app for app, name in RESTORE.items() if name == job["name"]), "")
+        listed = next((app for app in RESTORE if ACTIONS[f"backup-{app}"][0] == job["name"]), "")
+        return self.page("job", restored=restored, listed=listed, is_remove=job["name"] == REMOVE, stage="run" if job["name"] in (INSTALL, PREPARE) else "job", job=job, progress=self.progress(job), log=self.jobs.log(job["id"]),
                          cancelling=(self.jobs.folder / job["id"] / "cancelled").exists(),
                          is_install=job["name"] == INSTALL, is_prepare=job["name"] == PREPARE)
 
@@ -424,6 +491,8 @@ class Installer:
 
     async def cancel_job(self, request: web.Request) -> web.Response:
         job = self.job(request)
+        if job["name"] in RESTORE.values():
+            raise web.HTTPConflict(text="A restore cannot be stopped half-way.")
         self.jobs.cancel(job["id"])
         raise web.HTTPSeeOther(f"/jobs/{job['id']}")
 
@@ -471,6 +540,8 @@ def make_app(root: Path, port: int) -> tuple[web.Application, Installer]:
         web.get("/install/run", i.current_run), web.post("/install/run", i.install),
         web.get("/install/finish", i.finish), web.post("/api/password", i.password),
         web.post("/install/export", i.export), web.post("/install/confirm", i.confirm),
+        web.get("/restore/{app}", i.restore), web.post("/restore/{app}", i.start_restore),
+        web.get("/remove", i.remove), web.post("/remove", i.start_remove),
         web.get("/jobs/{job}", i.show_job), web.get("/api/jobs/{job}", i.poll_job),
         web.post("/jobs/{job}/cancel", i.cancel_job),
         web.static("/static", HERE / "static"),
@@ -487,20 +558,49 @@ def _open_browser(url: str) -> None:
     asyncio.get_running_loop().call_later(30, lambda: Path(path).unlink(missing_ok=True))
 
 
+def _wait_for_jobs(jobs: Jobs) -> None:
+    """A container ends with its first process, and takes a running job with it."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    running = next((j for j in jobs.list() if j["state"] == "running"), None)
+    if running:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        click.echo(f"\nThe page is closed, not the work: {running['name']} goes on, and this container "
+                   "stops after it.\nTo follow it, run `container/noah web` in another terminal.")
+    while running and jobs.get(running["id"])["state"] == "running":
+        time.sleep(1)
+
+
 def serve(root: Path, port: int, open_browser: bool = True) -> None:
     app, installer = make_app(root, port)
+    address = state_dir(root) / "web-address"
+    in_container = bool(os.environ.get("NOAH_CONTAINER"))
+    if in_container and hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # the SSH session that started it was lost
 
     async def announce(_):
+        write_private(address, installer.login_url())
         click.echo(f"NOAH installer, on this machine only:\n\n  {installer.login_url()}\n")
         click.echo(f"From another machine: ssh -L {port}:127.0.0.1:{port} <user>@<this machine>, "
                    "then the same address.\nCtrl-C stops this page, not a running installation.")
-        if open_browser and not os.environ.get("SSH_CONNECTION"):
+        if open_browser and not in_container and not os.environ.get("SSH_CONNECTION"):
             _open_browser(installer.login_url())
 
     app.on_startup.append(announce)
+    probe = socket.socket()
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        probe.bind(("127.0.0.1", port))
+    except OSError as exc:
+        if address.exists():
+            click.echo(f"Already open. Sign in with this address:\n\n  {address.read_text()}\n")
+            return
+        raise click.ClickException(f"Port {port} is not available ({exc.strerror}). Else: --port.") from exc
+    finally:
+        probe.close()
     try:
         # access_log=None: it would record the sign-in address.
         web.run_app(app, host="127.0.0.1", port=port, print=None, access_log=None)
-    except OSError as exc:
-        raise click.ClickException(
-            f"Port {port} is not available ({exc.strerror}). Is it already open? Else: --port.") from exc
+    finally:
+        address.unlink(missing_ok=True)
+    if in_container:
+        _wait_for_jobs(installer.jobs)

@@ -24,17 +24,33 @@
 {% for e in progress.errors %}<div class="banner bad"><strong>{{ e.task }}</strong><pre>{{ e.detail }}</pre></div>{% endfor %}
 </div>
 {% if job.state == "running" %}
-{% if not cancelling %}<form method="post" action="/jobs/{{ job.id }}/cancel"><p class="actions"><button>Stop</button></p></form>{% endif %}
+{% if not cancelling and not restored %}<form method="post" action="/jobs/{{ job.id }}/cancel"><p class="actions"><button>Stop</button></p></form>{% endif %}
 {% elif is_prepare %}
 <p class="actions"><a class="button primary" href="/install/review">{{ "Review the result" if job.state == "done" else "Back to the review" }}</a></p>
 {% elif is_install and job.state == "done" %}
 <p class="actions"><a class="button primary" href="/install/finish">Finish</a></p>
 {% elif is_install %}
 <p class="actions"><a class="button primary" href="/install/review">Resume from the review</a> <span class="hint">What succeeded is not done again.</span></p>
+{% elif listed and job.state == "done" %}
+<p class="actions"><a class="button primary" href="/restore/{{ listed }}">Restore one of them</a> <a class="button" href="/">Back to the dashboard</a></p>
+{% elif restored %}
+{% if job.state == "done" %}
+{% if restored == "nextcloud" %}<p>Files added while that backup was being made may be missing from the lists. Run <code>occ files:scan --all</code> in Nextcloud to find them.</p>{% endif %}
+<p class="actions"><a class="button primary" href="/">Back to the dashboard</a></p>
+{% else %}
+<p class="banner bad"><strong>{{ restored|capitalize }} was not restored, and may be stopped.</strong> If so, it stays that way, and changes published to Git wait, so that nothing writes to half-restored data. Fix the cause shown in the log, then restore again.</p>
+<p class="actions"><a class="button primary" href="/restore/{{ restored }}">Restore again</a></p>
+{% endif %}
+{% elif is_remove and job.state != "done" %}
+<p class="banner bad"><strong>Not everything is deleted.</strong> What is left is still billed. Start again: it continues with what is left.</p>
+<p class="actions"><a class="button primary" href="/remove">Go back to the removal</a></p>
+{% elif is_remove %}
+<p>The "NOAH FluxCD deploy key" is still in the settings of your Git repository: delete it there. On AWS, also read the note on Spot requests in the log.</p>
+<p class="actions"><a class="button primary" href="/">Back to the dashboard</a></p>
 {% else %}
 <p class="actions"><a class="button" href="/">Back to the dashboard</a></p>
 {% endif %}
-<details{{ " open" if not progress.steps or job.state in ("failed", "interrupted") }}><summary>Full log</summary>
+<details{{ " open" if not progress.steps or job.state in ("failed", "interrupted") or is_remove }}><summary>Full log</summary>
 <pre class="log" data-log tabindex="0">{{ log[0] }}</pre></details>
 </div>
 {% endblock %}
