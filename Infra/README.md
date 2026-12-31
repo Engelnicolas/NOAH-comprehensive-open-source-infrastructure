@@ -151,12 +151,13 @@ the machines off:
 | Item | Billed when | Order of magnitude |
 |---|---|---|
 | Spot instances | **only while running** | ~0.12 $/h for all three |
-| **gp3 EBS volumes** | **always, stopped machines included** | ~14 $/month, incompressible |
+| **gp3 EBS volumes** | **always, stopped machines included** | ~30 $/month, incompressible (~15 $ of it for the 200 GB disk of the compute node) |
 | **Public IPv4** | **always**, attached or not | 1 Elastic IP → ~3.65 $/month |
 
-A platform left in place "just in case" costs **~17.65 $/month doing nothing** —
-roughly 106 $ over the six-month window, more than half the credits, without a
-machine having run. These are orders of magnitude to be confirmed on the
+A platform left in place "just in case" costs **~34 $/month doing nothing** —
+roughly 200 $ over the six-month window, without a machine having run. For a
+short trial with little data, export `TF_VAR_compute_root_volume_size=80` before the
+first `apply` (a disk can grow later, never shrink). These are orders of magnitude to be confirmed on the
 account before any budget arbitration; check the real Spot prices with
 `aws ec2 describe-spot-price-history --instance-types m6a.2xlarge t3a.medium
 --product-descriptions Linux/UNIX --start-time <now>`.

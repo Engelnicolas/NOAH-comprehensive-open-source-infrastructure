@@ -377,9 +377,11 @@ deployment of the network baseline.
    left it on a stale ClusterIP.
 4. **The node's public address comes from the AWS inventory** while it exists; a stale
    address in the canonical store is refused.
-5. **Host contract C4 (disk) is advisory**: the validated AWS target runs on 40 GB, and
+5. **Host contract C4 (disk) is advisory**: the AWS target was validated on 40 GB, and
    virtual disks misreport their type. A blocking requirement that cannot be verified
-   fails the preflight.
+   fails the preflight. Since 31 December 2026 the AWS compute node has 200 GB, as on
+   OVHcloud: 40 GB was less than the volume Nextcloud alone asks for (50 GB), and
+   local-path enforces no size, so the node would have filled up first.
 6. **The jump to the Garage nodes is a `ProxyCommand`** (6 December 2026). With
    `ProxyJump`, `StrictHostKeyChecking=accept-new` never reached the hop, so the first
    `garage deploy` after an apply refused the new Elastic IP's host key ("Connection

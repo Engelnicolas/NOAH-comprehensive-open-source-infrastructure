@@ -311,7 +311,7 @@ step 5.
 | C1 | Ubuntu Server 26.04 LTS, x86-64 | blocking |
 | C2 | Kernel 5.10 or later | blocking |
 | C3 | 4 cores and 16 GB minimum; 8 and 32 recommended | blocking under the minimum |
-| C4 | SSD or NVMe, 250 GB recommended | advisory (the AWS target runs on 40 GB; virtual disks misreport their type) |
+| C4 | SSD or NVMe, 250 GB recommended | advisory (the cloud targets have 200 GB; virtual disks misreport their type) |
 | C5 | Key-based SSH for a user with passwordless `sudo` | blocking |
 | C6 | A **fixed** public IPv4 address, in one of the topologies below | informative |
 | C7 | Inbound TCP 80 and 443 from the Internet; 25, 465, 587, 143, 993 with Stalwart | not verifiable before install: `cluster verify` checks it afterwards |

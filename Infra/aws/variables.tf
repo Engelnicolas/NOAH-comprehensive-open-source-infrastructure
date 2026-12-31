@@ -153,8 +153,14 @@ variable "garage_subnet_cidr" {
   default     = "10.0.2.0/24"
 }
 
+variable "compute_root_volume_size" {
+  description = "Root volume of the compute node, in GiB. It holds every application volume (local-path, whose sizes are not enforced), the images and the logs. Same as the OVHcloud flavor. It can grow later, never shrink."
+  type        = number
+  default     = 200
+}
+
 variable "root_volume_size" {
-  description = "Root volume size in GiB, all instances."
+  description = "Root volume of each Garage node, in GiB. The data has its own volume (garage_data_size)."
   type        = number
   default     = 40
 }

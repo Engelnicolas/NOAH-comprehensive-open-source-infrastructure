@@ -778,3 +778,14 @@ class TestMailRecords:
         assert tlsrpt.startswith('v=TLSRPTv1;')
         local = re.search(r'rua=mailto:([^@;]+)@\$\{DOMAIN\}', tlsrpt).group(1)
         assert re.search(rf'"name": "{local}", "domainId": "#dom0"', self._plan())
+
+
+def test_aws_disk_holds_the_volumes_of_the_applications():
+    """local-path enforces no size: a smaller disk fills up before the applications' limits."""
+    import re
+    claims = sum(int(size) for path in (REPO_ROOT / "gitops").rglob("*.yaml")
+                 for size in re.findall(r"^\s+(?:size|storage): (\d+)Gi$", path.read_text(), re.MULTILINE))
+    aws = re.search(r'variable "compute_root_volume_size" \{.*?default\s+= (\d+)',
+                    (REPO_ROOT / "Infra/aws/variables.tf").read_text(), re.DOTALL)
+    assert claims >= 78  # Nextcloud 50, its database 8, Stalwart 20
+    assert int(aws.group(1)) > 2 * claims
