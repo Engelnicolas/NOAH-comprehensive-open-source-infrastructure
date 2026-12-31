@@ -287,6 +287,31 @@ then restore of the three applications); **never run in a cluster**.
 | **B6** | A restore loads the dump into a new database, then swaps the names | A dump that does not load leaves the current database untouched; the replaced one is kept as `<name>_before_restore` |
 | **B7** | Not saved: Redis (caches, locks), TLS certificates (cert-manager issues them again), Kubernetes objects (Git and the canonical store) | The specification also asks for the TLS Secrets: not done |
 
+## Installer (U)
+
+`noah.py install` and `noah.py web`: `Scripts/installer/`. Lots 0 to 2 of
+`../Specs/installeur-web.md`, written on 31 December 2026. **Never run against a provider or
+a cluster**: only with stand-ins for `noah.py`, and with a real OpenTofu on a local resource.
+
+| ID | Decision | Why |
+|---|---|---|
+| **U1** | The CLI is the engine. The page starts `noah.py` commands (`Scripts/installer/steps.py`), it has no logic of its own | One path to maintain, and every step can be typed by hand |
+| **U2** | Listens on `127.0.0.1`, no option to open it; from elsewhere, an SSH tunnel | Whoever controls the page controls the platform |
+| **U3** | No database: stores, inventory, `.noah/` | A copy of the state would lie one day |
+| **U4** | No secret goes back to the browser, except the first Authentik password (on request) and the encrypted key files. Secrets reach commands by standard input or environment | Pages, histories and process lists leak |
+| **U5** | One modifying command at a time: `flock` on `.noah/lock`, shared with the terminal | Two runs would work on the same state |
+| **U6** | A job is a detached process writing to `.noah/jobs/`, and outlives the page and its server. Its supervisor hides every value of both stores, read again when they change. If a store cannot be read, the line is hidden | A closed tab must not stop an installation |
+| **U7** | What is applied is the saved plan that was shown: `install --approved-plan <sha256>` refuses another. A failed `apply` discards it | Agreeing to one list and creating another |
+| **U8** | aiohttp and Jinja2, hand-written CSS and JavaScript, nothing loaded from outside, strict CSP | No npm chain beside the keys |
+| **U9** | A sign-in address that works once, `SameSite=Strict` cookie, `Host` and `Origin` checked, 30 minutes idle | Any site open in the same browser can send requests to `127.0.0.1` |
+| **U10** | Destroy and restore stay in the terminal (lot 4). No container image (lot 3) | They come last in the specification |
+| **U11** | *Departs from the specification*, which asks for one key archive: two files, cluster and storage | One file holding both identities undoes the separation of the domains |
+| **U12** | Cancelling sends one Ctrl-C and waits, never `SIGKILL`; the same now holds for Ctrl-C in the terminal (`run_to_completion`) | `subprocess.run` killed OpenTofu after 0.25 s: machines billed, absent from the state |
+
+QU2 (applying a saved plan with enforced encryption) is **confirmed** on a local resource
+(`Tests/test_installer.py`); AWS Spot requests remain to be tried. QU3 (reading the port 25
+restriction at OVHcloud): no documented way was found, so the operator confirms it.
+
 ## Platform decisions cited in code (D)
 
 From `../Specs/carte-etat-noah.md`, which remains the reference.
@@ -390,6 +415,8 @@ deployment of the network baseline.
 
 ## Open items
 
+- **Installer** (U): a first real installation, on each target. The other QU questions of
+  the specification are open.
 - **Traefik** (N11): ran on OVHcloud on 27 December 2026, until the instance
   was destroyed that evening. The switch (two pushes,
   Operations Guide) cut the web applications for 60 to 90 seconds and moved no DNS record.

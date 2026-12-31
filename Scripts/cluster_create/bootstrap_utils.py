@@ -48,6 +48,8 @@ from pathlib import Path
 import click  # type: ignore
 import yaml  # type: ignore
 
+from Scripts.utils.unattended import agree, emit, non_interactive
+
 
 def _split_nodes(nodes_csv: str) -> list[str]:
     return [n.strip() for n in nodes_csv.split(",") if n.strip()]
@@ -156,9 +158,9 @@ def _check_existing_cluster(force_reset: bool) -> None:
     explicit override.
     """
     if force_reset:
-        click.confirm(
+        agree(
             "⚠️  --force-reset will destroy any existing K3s install on the target nodes. Continue?",
-            abort=True,
+            "nothing: run it in a terminal", abort=True,
         )
         return
     # We can't probe remote hosts without SSH credentials at this
@@ -546,6 +548,7 @@ def _run_ansible_with_progress(cmd: list, cwd: Path, env: dict) -> int:
             current_phase = re.sub(r"\s*\*+$", "", line[6:]).strip(" []─")
             click.echo(f"\n{_RULE}")
             click.echo(click.style(f" Phase {phase_index}: {current_phase}", bold=True))
+            emit("phase", index=phase_index, name=current_phase)
             click.echo(_RULE)
             continue
 
@@ -564,6 +567,7 @@ def _run_ansible_with_progress(cmd: list, cwd: Path, env: dict) -> int:
             icon, color = TASK_ICONS.get(status, ("·", "white"))
             label = click.style(icon, fg=color, bold=(status in ("fatal", "failed")))
             click.echo(f"  {label}  {current_task}")
+            emit("task", name=current_task, status=status)
             if status in ("fatal", "failed"):
                 in_fatal_block = True
                 fatal_lines = [line]
@@ -613,6 +617,7 @@ def _run_ansible_with_progress(cmd: list, cwd: Path, env: dict) -> int:
         for err in errors:
             click.echo(f"  {click.style('✗', fg='red', bold=True)}  [{err['phase']}] {err['task']}")
             if err["detail"]:
+                emit("error", phase=err["phase"], task=err["task"], detail=err["detail"])
                 for detail_line in err["detail"].splitlines():
                     click.echo(f"     {detail_line.strip()}")
     else:
@@ -708,6 +713,11 @@ def run_bootstrap(
                     err=True,
                 )
             deploy_key_is_new = not_accepted
+    if deploy_key_is_new and non_interactive():
+        # Ansible would pause for the key to be added by hand.
+        raise click.UsageError(
+            "The repository does not have Flux's deploy key, and it could not be added. "
+            "Set GITHUB_TOKEN to a token allowed to manage its deploy keys.")
 
     inventory = _build_inventory(node_list, ha, ssh_user, ssh_key)
 

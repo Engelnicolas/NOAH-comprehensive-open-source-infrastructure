@@ -1,0 +1,506 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""`noah.py web`: the installer in a browser, on this machine only.
+
+The server holds no state of its own: it reads the stores, the inventory and the
+job folders, and starts NOAH commands. Whoever controls it controls the platform,
+hence the guards in `_guard` (DESIGN.md U).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import webbrowser
+from dataclasses import fields, replace
+from datetime import datetime
+from pathlib import Path
+
+import click
+import requests
+from aiohttp import web
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+from Scripts.installer import checks
+from Scripts.installer.escrow import DOMAINS
+from Scripts.installer.jobs import Busy, Jobs
+from Scripts.installer.publish import waiting_commits
+from Scripts.installer.runner import plan_digest, read_plan
+from Scripts.installer.steps import (
+    SERVICES,
+    Answers,
+    Journal,
+    answers_file,
+    cluster_deployed,
+    fresh_store,
+    inventory_file,
+    load_answers,
+    plan_file,
+    save_answers,
+    steps_for,
+    write_private,
+)
+from Scripts.utils.unattended import lock_holder
+
+HERE = Path(__file__).parent
+IDLE_SECONDS = 30 * 60
+COOKIE = "noah_session"
+HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+STAGES = (("workstation", "This machine"), ("target", "Where"), ("accounts", "Accounts"),
+          ("services", "Applications"), ("review", "Review"), ("run", "Installation"),
+          ("finish", "Finish"))
+#: What the dashboard may start. Nothing here changes the platform.
+ACTIONS = {
+    "verify": ("Check the applications", ["cluster", "verify", "--timeout=60", "--url-timeout=60"]),
+    "status": ("Show the cluster status", ["cluster", "status"]),
+    "doctor": ("Check this machine", ["setup", "doctor"]),
+    "backup-authentik": ("List the Authentik backups", ["backup", "list", "authentik"]),
+    "backup-nextcloud": ("List the Nextcloud backups", ["backup", "list", "nextcloud"]),
+    "backup-stalwart": ("List the Stalwart backups", ["backup", "list", "stalwart"]),
+}
+INSTALL, PREPARE = "Installation", "Preparation"
+
+
+class Installer:
+    def __init__(self, root: Path, port: int):
+        self.root, self.port = root, port
+        self.jobs = Jobs(root)
+        self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        self.sessions: dict[str, float] = {}
+        self.github_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GIT_TOKEN") or ""
+        self.login_token = secrets.token_urlsafe(32)
+        self.templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True,
+                                     undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
+        self.templates.filters["when"] = lambda iso: datetime.fromisoformat(iso).astimezone().strftime("%d %b, %H:%M")
+
+    # --- plumbing ---
+
+    def login_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/login?token={self.login_token}"
+
+    def page(self, name: str, *, status: int = 200, **context) -> web.Response:
+        text = self.templates.get_template(f"{name}.html").render(
+            **{"stages": STAGES, "stage": name, "stage_ids": [s[0] for s in STAGES], "errors": {}, **context})
+        return web.Response(text=text, content_type="text/html", status=status)
+
+    def answers(self) -> Answers:
+        return load_answers(answers_file(self.root))
+
+    async def command(self, *args: str, stdin: str = "", script: str = "noah.py") -> tuple[bool, str]:
+        """A short NOAH command. Secrets go through its standard input."""
+        def run():
+            result = subprocess.run(
+                [sys.executable, script, *args], cwd=self.root, input=stdin, text=True,
+                capture_output=True, timeout=120, check=False,
+                env={**os.environ, "NOAH_NON_INTERACTIVE": "1"})
+            lines = (result.stderr or result.stdout).strip().splitlines()
+            return result.returncode == 0, lines[-1] if lines else ""
+        return await asyncio.to_thread(run)
+
+    def last_job(self, *names: str) -> dict | None:
+        return next((job for job in self.jobs.list() if job["name"] in names), None)
+
+    # --- sign-in ---
+
+    async def login(self, request: web.Request) -> web.Response:
+        given = request.query.get("token", "")
+        if not secrets.compare_digest(given.encode(), self.login_token.encode()):
+            return self.page("login", status=403, ok=False)
+        self.login_token = secrets.token_urlsafe(32)
+        session = secrets.token_urlsafe(32)
+        self.sessions[session] = time.monotonic()
+        # Not a redirect: a SameSite=Strict cookie is not sent along one that
+        # started outside this site.
+        response = self.page("login", ok=True)
+        response.set_cookie(COOKIE, session, httponly=True, samesite="Strict", path="/")
+        click.echo(f"Signed in. For another browser: {self.login_url()}")
+        return response
+
+    # --- dashboard ---
+
+    async def dashboard(self, request: web.Request) -> web.Response:
+        store = await asyncio.to_thread(fresh_store, self.root)
+        deployed = bool(store and store.is_cluster_deployed())
+        answers = self.answers()
+        services = [name for name in ("authentik", *SERVICES) if getattr(answers, name, True)]
+        jobs = self.jobs.list()
+        return self.page(
+            "dashboard", deployed=deployed, domain=store.get_cluster_domain() if store else "",
+            address=store.get_node_public_ip() if store else "",
+            backups=bool(store and store.get_garage_endpoint()), services=services,
+            jobs=jobs[:8], running=next((j for j in jobs if j["state"] == "running"), None),
+            busy=lock_holder(self.root), escrowed=self.escrowed(), actions=ACTIONS,
+            started=answers_file(self.root).exists(), last_verify=self.last_job(ACTIONS["verify"][0]))
+
+    async def act(self, request: web.Request) -> web.Response:
+        name = (await request.post()).get("action", "")
+        if name not in ACTIONS:
+            raise web.HTTPBadRequest(text="Unknown action")
+        title, args = ACTIONS[name]
+        return self.launch(title, [sys.executable, "noah.py", *args])
+
+    def launch(self, name: str, command: list[str]) -> web.Response:
+        tokens = {"GITHUB_TOKEN": self.github_token} if self.github_token else {}
+        try:
+            job = self.jobs.start(name, command, tokens)
+        except Busy as exc:
+            return self.page("busy", status=409, holder=str(exc))
+        raise web.HTTPSeeOther(f"/jobs/{job}")
+
+    # --- the seven screens ---
+
+    async def workstation(self, request: web.Request, error: str = "") -> web.Response:
+        found = await asyncio.to_thread(checks.workstation, self.root)
+        return self.page("workstation", checks=found, error=error,
+                         tools_missing=any(c.detail.startswith("Not installed.") for c in found),
+                         keys_missing=any(c.id.startswith("Age/") and c.status != checks.OK for c in found),
+                         blocked=any(c.status == checks.FAIL for c in found))
+
+    async def create_keys(self, request: web.Request) -> web.Response:
+        for args in (("secrets", "init"), ("garage", "admin", "init")):
+            ok, message = await self.command(*args)
+            if not ok:
+                return await self.workstation(request, message)
+        raise web.HTTPSeeOther("/install/workstation")
+
+    async def target(self, request: web.Request) -> web.Response:
+        return self.page("target", answers=self.answers())
+
+    async def save_target(self, request: web.Request) -> web.Response:
+        return await self.save(request, "target", "accounts", {
+            "target", "garage_nodes", "node", "node_ip", "ssh_user", "ssh_key", "port25_lifted"})
+
+    async def save(self, request: web.Request, page: str, following: str, names: set[str], **context):
+        """Keep the answers of one screen, then go on or show what to fix."""
+        form = await request.post()
+        given = {}
+        for field in fields(Answers):
+            if field.name not in names:
+                continue
+            value = str(form.get(field.name, "")).strip()
+            if isinstance(field.default, bool):
+                given[field.name] = value == "on"
+            elif isinstance(field.default, int):
+                given[field.name] = int(value) if value.isdigit() else field.default
+            else:
+                given[field.name] = value or field.default
+        answers = replace(self.answers(), **given)
+        problems = {k: v for k, v in answers.errors().items() if k in names}
+        if problems:
+            return self.page(page, status=422, errors=problems, answers=answers, **context)
+        save_answers(self.root, answers)
+        raise web.HTTPSeeOther(f"/install/{following}")
+
+    async def accounts(self, request: web.Request, error: tuple[str, str] = ("", "")) -> web.Response:
+        def recorded():
+            from Scripts.garage.admin_store import (
+                GarageAdminStore,
+                get_cloud_credentials,
+            )
+            store = fresh_store(self.root)
+            cloudflare = bool(store and store.get_service_secrets("cloudflare").get("api_token"))
+            admin = (self.root / "Secrets" / "garage-admin.enc.yaml").exists()
+            cloud = bool(admin and get_cloud_credentials(GarageAdminStore(self.root), answers.target))
+            return cloudflare, cloud
+        answers = self.answers()
+        cloudflare, cloud = await asyncio.to_thread(recorded)
+        try:
+            repository = "/".join(checks.origin(self.root)[1:])
+        except (click.ClickException, ValueError):
+            repository = ""
+        return self.page("accounts", status=422 if error[0] else 200, answers=answers,
+                         cloudflare=cloudflare, cloud=cloud, github=bool(self.github_token),
+                         repository=repository, failed=error[0], error=error[1])
+
+    async def save_account(self, request: web.Request) -> web.Response:
+        """Test, then record. Nothing entered here is ever sent back."""
+        if holder := lock_holder(self.root):  # a running command may be writing the stores
+            return self.page("busy", status=409, holder=holder)
+        form = {k: str(v).strip() for k, v in (await request.post()).items()}
+        account, target = request.match_info["account"], self.answers().target
+        ok, message = True, ""
+        try:
+            if account == "cloudflare":
+                await asyncio.to_thread(checks.cloudflare_zones, form.get("token", ""))
+                ok, message = await self.command("--stdin", stdin=form["token"],
+                                                 script="Scripts/security/set_cloudflare_token.py")
+            elif account == "github":
+                await asyncio.to_thread(checks.github_token, self.root, form.get("token", ""))
+                self.github_token = form["token"]  # memory only: asked again after a restart
+            elif account == "cloud" and target in ("ovh", "aws"):
+                test, names = {
+                    "ovh": (checks.ovh_project, ("client_id", "client_secret", "project_service")),
+                    "aws": (checks.aws_account, ("access_key_id", "secret_access_key", "region")),
+                }[target]
+                values = {name: form.get(name, "") for name in names}
+                await asyncio.to_thread(test, *values.values())
+                ok, message = await self.command("garage", "admin", "set-cloud", f"--provider={target}",
+                                                 "--stdin", stdin=json.dumps(values))
+            else:
+                raise web.HTTPNotFound
+        except ValueError as exc:
+            ok, message = False, str(exc)
+        except (requests.RequestException, click.ClickException, subprocess.TimeoutExpired):
+            ok, message = False, "No answer. Check the connection of this machine and try again."
+        if not ok:
+            return await self.accounts(request, (account, message))
+        raise web.HTTPSeeOther("/install/accounts")
+
+    async def zones(self) -> list[str]:
+        def read():
+            store = fresh_store(self.root)
+            token = store.get_service_secrets("cloudflare").get("api_token") if store else None
+            try:
+                return sorted(checks.cloudflare_zones(token)) if token else []
+            except (ValueError, requests.RequestException):
+                return []
+        return await asyncio.to_thread(read)
+
+    async def services(self, request: web.Request) -> web.Response:
+        return self.page("services", answers=self.answers(), zones=await self.zones(),
+                         deployed=await asyncio.to_thread(cluster_deployed, self.root))
+
+    async def save_services(self, request: web.Request) -> web.Response:
+        return await self.save(
+            request, "services", "review", {"domain", "operator_cidr", "seen_ip", *SERVICES},
+            zones=await self.zones(), deployed=await asyncio.to_thread(cluster_deployed, self.root))
+
+    async def my_address(self, request: web.Request) -> web.Response:
+        try:
+            return web.json_response({"ip": await asyncio.to_thread(checks.public_ip)})
+        except (requests.RequestException, KeyError, ValueError):
+            return web.json_response({"error": "No answer from Cloudflare."}, status=502)
+
+    async def review(self, request: web.Request) -> web.Response:
+        answers = self.answers()
+        problems = answers.errors()
+        if problems:
+            wrong = {"target", "garage_nodes", "node", "node_ip", "ssh_user", "ssh_key"} & set(problems)
+            raise web.HTTPSeeOther("/install/target" if wrong else "/install/services")
+        found = await asyncio.to_thread(checks.before_spending, self.root, answers,
+                                        bool(self.github_token))
+        journal, steps = Journal(self.root, answers), steps_for(answers, self.root)
+        ready = await asyncio.to_thread(
+            lambda: all(journal.done(s) for s in steps if s.prepare))
+        plan = plan_file(self.root, answers)
+        try:
+            commits = await asyncio.to_thread(waiting_commits, self.root)
+        except click.ClickException:
+            commits = []  # said by the repository check
+        return self.page("review", answers=answers, checks=found, ready=ready,
+                         blocked=any(c.status == checks.FAIL for c in found),
+                         changes=read_plan(plan), digest=plan_digest(plan), commits=commits,
+                         created=inventory_file(self.root, answers).exists(),
+                         records=sorted(checks.published_records(answers), key=lambda r: (r[1], r[0])),
+                         steps=[s for s in steps if not s.prepare])
+
+    async def prepare(self, request: web.Request) -> web.Response:
+        return self.launch(PREPARE, [sys.executable, "noah.py", "install", "--prepare"])
+
+    async def install(self, request: web.Request) -> web.Response:
+        digest = (await request.post()).get("digest", "")
+        # Compared again by the command itself, with the plan it is about to apply.
+        return self.launch(INSTALL, [sys.executable, "noah.py", "install",
+                                     f"--approved-plan={digest or 'none'}"])
+
+    async def current_run(self, request: web.Request) -> web.Response:
+        job = self.last_job(INSTALL, PREPARE)
+        raise web.HTTPSeeOther(f"/jobs/{job['id']}" if job else "/install/review")
+
+    async def finish(self, request: web.Request, error: str = "") -> web.Response:
+        answers = self.answers()
+        hosts = [("Authentik", "auth"), ("Headlamp", "headlamp"), ("Hubble", "cilium")]
+        hosts += [(name, host) for name, host, wanted in (
+            ("Nextcloud", "nextcloud", answers.nextcloud), ("Mail", "mail", answers.stalwart),
+            ("Jitsi Meet", "meet", answers.jitsi)) if wanted]
+        # Same answers as the first time: a default would close ports or remove machines.
+        plan = next((s for s in steps_for(answers, self.root) if s.id == "plan"), None)
+        reverse_dns = " ".join([*(f"{k}={v}" for k, v in plan.env.items()), "python3 noah.py garage infra apply",
+                                *(a for a in plan.args[3:] if not a.startswith("--out="))]) if plan else ""
+        return self.page("finish", reverse_dns=reverse_dns, status=422 if error else 200, answers=answers, error=error,
+                         links=[(name, f"https://{host}.{answers.domain}") for name, host in hosts],
+                         deployed=await asyncio.to_thread(cluster_deployed, self.root),
+                         to_export=self.to_export(), escrowed=self.escrowed())
+
+    async def password(self, request: web.Request) -> web.Response:
+        store = await asyncio.to_thread(fresh_store, self.root)
+        value = store.get_service_secrets("authentik").get("bootstrap_password") if store else None
+        return web.json_response({"password": value} if value else {"error": "None recorded."})
+
+    async def export(self, request: web.Request) -> web.Response:
+        form = await request.post()
+        domain = str(form.get("domain", ""))
+        if domain not in DOMAINS:
+            raise web.HTTPBadRequest(text="Unknown set of keys")
+        passphrase = str(form.get("passphrase", ""))
+        if passphrase != form.get("again"):
+            return await self.finish(request, "The two passphrases differ.")
+        with tempfile.TemporaryDirectory(prefix="noah-export-") as folder:
+            output = Path(folder) / "noah-keys.age"
+            ok, message = await self.command("setup", "export-keys", domain, str(output), "--passphrase-stdin",
+                                             stdin=passphrase + "\n")
+            if not ok:
+                return await self.finish(request, message.removeprefix("Error: "))
+            data = output.read_bytes()
+        (self.root / ".noah" / f"exported-{domain}").touch(mode=0o600)
+        name = f"noah-{domain}-keys-{self.answers().domain}-{datetime.now():%Y%m%d}.age"
+        return web.Response(body=data, content_type="application/octet-stream",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    def to_export(self) -> list[str]:
+        """The sets of keys not downloaded yet."""
+        return [d for d in DOMAINS if not (self.root / ".noah" / f"exported-{d}").exists()]
+
+    def escrowed(self) -> bool:
+        return (self.root / ".noah" / "escrowed").exists()
+
+    async def confirm(self, request: web.Request) -> web.Response:
+        form = await request.post()
+        if self.to_export() or form.get("copied") != "on":
+            return await self.finish(request, "Download both files and confirm that they are stored elsewhere.")
+        write_private(self.root / ".noah" / "escrowed", datetime.now().isoformat())
+        raise web.HTTPSeeOther("/")
+
+    # --- jobs ---
+
+    def job(self, request: web.Request) -> dict:
+        job = self.jobs.get(request.match_info["job"])
+        if not job:
+            raise web.HTTPNotFound
+        return job
+
+    def progress(self, job: dict) -> dict:
+        """What the page shows, from the events: steps, current task, errors."""
+        steps, task, errors, waiting = [], "", [], None
+        if job["name"] in (INSTALL, PREPARE):
+            answers = self.answers()
+            steps = [{"id": s.id, "title": s.title, "status": "todo"} for s in steps_for(answers, self.root)
+                     if s.prepare or job["name"] == INSTALL]
+        for event in self.jobs.events(job["id"]):
+            kind = event["event"]
+            if kind == "step":
+                for step in steps:
+                    if step["id"] == event["id"]:
+                        step["status"] = event["status"]
+                        key = "since" if event["status"] == "running" else "until"
+                        step[key] = event["at"]
+                task, waiting = "", None
+            elif kind in ("phase", "task"):
+                task = event["name"]
+            elif kind == "waiting":
+                waiting = event
+            elif kind == "error":
+                errors.append(event)
+        for step in steps:  # stopped without a word
+            if step["status"] == "running" and job["state"] != "running":
+                step["status"] = "stopped"
+        return {"state": job["state"], "steps": steps, "task": task, "errors": errors, "waiting": waiting}
+
+    async def show_job(self, request: web.Request) -> web.Response:
+        job = self.job(request)
+        return self.page("job", stage="run" if job["name"] in (INSTALL, PREPARE) else "job", job=job, progress=self.progress(job), log=self.jobs.log(job["id"]),
+                         cancelling=(self.jobs.folder / job["id"] / "cancelled").exists(),
+                         is_install=job["name"] == INSTALL, is_prepare=job["name"] == PREPARE)
+
+    async def poll_job(self, request: web.Request) -> web.Response:
+        job = self.job(request)
+        offset = request.query.get("offset", "0")
+        # State first: a log read after the end is complete.
+        progress = self.progress(job)
+        text, position = self.jobs.log(job["id"], int(offset) if offset.isdigit() else 0)
+        return web.json_response({**progress, "log": text, "offset": position})
+
+    async def cancel_job(self, request: web.Request) -> web.Response:
+        job = self.job(request)
+        self.jobs.cancel(job["id"])
+        raise web.HTTPSeeOther(f"/jobs/{job['id']}")
+
+
+def _guard(installer: Installer):
+    """Listening on 127.0.0.1 does not keep other sites of the same browser out."""
+    @web.middleware
+    async def middleware(request: web.Request, handler):
+        if request.headers.get("Host", "") not in installer.hosts:
+            return web.Response(status=421, text="Unknown host", headers=HEADERS)
+        open_to_all = request.path == "/login" or request.path.startswith("/static/")
+        if not open_to_all:
+            now, session = time.monotonic(), request.cookies.get(COOKIE, "")
+            if now - installer.sessions.get(session, -IDLE_SECONDS) >= IDLE_SECONDS:
+                installer.sessions.pop(session, None)
+                response = installer.page("login", status=401, ok=False)
+                response.headers.update(HEADERS)
+                return response
+            installer.sessions[session] = now
+        if request.method not in ("GET", "HEAD") and \
+                request.headers.get("Origin", "").removeprefix("http://") not in installer.hosts:
+            return web.Response(status=403, text="Request from another site", headers=HEADERS)
+        try:
+            response = await handler(request)
+        except web.HTTPException as exc:
+            exc.headers.update(HEADERS)
+            raise
+        response.headers.update(HEADERS)
+        return response
+    return middleware
+
+
+def make_app(root: Path, port: int) -> tuple[web.Application, Installer]:
+    installer = Installer(root, port)
+    i = installer
+    app = web.Application(middlewares=[_guard(installer)])
+    app.add_routes([
+        web.get("/login", i.login), web.get("/", i.dashboard), web.post("/jobs", i.act),
+        web.get("/install/workstation", i.workstation), web.post("/install/keys", i.create_keys),
+        web.get("/install/target", i.target), web.post("/install/target", i.save_target),
+        web.get("/install/accounts", i.accounts), web.post("/install/accounts/{account}", i.save_account),
+        web.get("/install/services", i.services), web.post("/install/services", i.save_services),
+        web.post("/api/my-address", i.my_address),
+        web.get("/install/review", i.review), web.post("/install/prepare", i.prepare),
+        web.get("/install/run", i.current_run), web.post("/install/run", i.install),
+        web.get("/install/finish", i.finish), web.post("/api/password", i.password),
+        web.post("/install/export", i.export), web.post("/install/confirm", i.confirm),
+        web.get("/jobs/{job}", i.show_job), web.get("/api/jobs/{job}", i.poll_job),
+        web.post("/jobs/{job}/cancel", i.cancel_job),
+        web.static("/static", HERE / "static"),
+    ])
+    return app, installer
+
+
+def _open_browser(url: str) -> None:
+    """Through a private file: a URL given to the browser shows in the process list."""
+    descriptor, path = tempfile.mkstemp(prefix="noah-", suffix=".html")
+    with os.fdopen(descriptor, "w") as page:
+        page.write(f'<!doctype html><meta http-equiv="refresh" content="0;url={url}">')
+    webbrowser.open(Path(path).as_uri())
+    asyncio.get_running_loop().call_later(30, lambda: Path(path).unlink(missing_ok=True))
+
+
+def serve(root: Path, port: int, open_browser: bool = True) -> None:
+    app, installer = make_app(root, port)
+
+    async def announce(_):
+        click.echo(f"NOAH installer, on this machine only:\n\n  {installer.login_url()}\n")
+        click.echo(f"From another machine: ssh -L {port}:127.0.0.1:{port} <user>@<this machine>, "
+                   "then the same address.\nCtrl-C stops this page, not a running installation.")
+        if open_browser and not os.environ.get("SSH_CONNECTION"):
+            _open_browser(installer.login_url())
+
+    app.on_startup.append(announce)
+    try:
+        # access_log=None: it would record the sign-in address.
+        web.run_app(app, host="127.0.0.1", port=port, print=None, access_log=None)
+    except OSError as exc:
+        raise click.ClickException(
+            f"Port {port} is not available ({exc.strerror}). Is it already open? Else: --port.") from exc

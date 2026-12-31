@@ -40,6 +40,8 @@ from pathlib import Path
 
 import click  # type: ignore
 
+from Scripts.utils.unattended import emit
+
 # Fully-qualified resource names so we don't collide with any same-short-name CRD.
 KUSTOMIZATION_RESOURCE = "kustomizations.kustomize.toolkit.fluxcd.io"
 HELMRELEASE_RESOURCE = "helmreleases.helm.toolkit.fluxcd.io"
@@ -461,6 +463,8 @@ def verify_deployment(domain: str | None = None, timeout: int = 600,
             f"HelmReleases {hr_ready}/{len(hr_rows)} ready · "
             f"{max(remaining, 0)}s left"
         )
+        emit("waiting", ready=ks_ready + hr_ready, total=len(ks_rows) + len(hr_rows),
+             pending=[name for name, ready, _ in (*ks_rows, *hr_rows) if not ready])
 
         if _all_ready(ks_rows, hr_rows):
             break

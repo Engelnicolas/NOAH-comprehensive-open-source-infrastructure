@@ -903,13 +903,26 @@ code maintains.
 
 ```bash
 # Cluster domain
-tar -czf noah-cluster-$(date +%Y%m%d).tar.gz \
-    Age/keys.txt Secrets/canonical-secrets.enc.yaml .sops.yaml
+python3 noah.py setup export-keys cluster noah-cluster-$(date +%Y%m%d).age
 
-# Garage administration domain — separate medium, separate custody
-tar -czf noah-garage-admin-$(date +%Y%m%d).tar.gz \
-    Age/garage-admin.txt Secrets/garage-admin.enc.yaml
+# Garage administration domain, with the OpenTofu state: separate medium, separate custody
+python3 noah.py setup export-keys storage noah-storage-$(date +%Y%m%d).age
 ```
+
+Each file is encrypted with the passphrase you type. To restore one, from the root of a
+clone: `age -d <file> | tar -x`.
+
+---
+
+## Dashboard
+
+`python3 noah.py web` opens a page on this machine only. Once a platform is installed, it
+starts the read-only commands (`cluster verify`, `cluster status`, `setup doctor`,
+`backup list`) and keeps their logs in `.noah/jobs/`, with the known secrets hidden.
+Destroying and restoring stay in the terminal.
+
+Commands that change something run **one at a time**, in the terminal and in the page: the
+second one is refused and names the first (`.noah/lock`).
 
 ---
 
@@ -917,7 +930,8 @@ tar -czf noah-garage-admin-$(date +%Y%m%d).tar.gz \
 
 | Group | Command | Purpose |
 |---|---|---|
-| `setup` | `initialize` / `gitops` / `doctor` / `reset` / `update-sops` | Environment + gitops prep |
+| *(top-level)* | `web` / `install` | [Guided installation](DEPLOYMENT_GUIDE.md#guided-installation), dashboard |
+| `setup` | `initialize` / `gitops` / `publish` / `export-keys` / `doctor` / `reset` / `update-sops` | Environment, gitops, copies of the keys |
 | `cluster` | `bootstrap` / `add-nodes` / `status` / `verify` / `destroy` | Cluster lifecycle |
 | `flux` | `sync` / `status` / `logs` | Drive the FluxCD controllers |
 | `garage` | `deploy` / `provision` / `status` / `nat` / `admin *` / `infra *` | Object storage outside the cluster |

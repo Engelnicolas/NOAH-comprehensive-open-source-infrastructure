@@ -98,6 +98,8 @@ from Scripts.security.rotate_cli import register_rotate_command  # type: ignore
 from Scripts.security.security_manager import BACKUP_APPS  # type: ignore
 from Scripts.security.security_manager import NoahSecurityManager as SecretManager
 from Scripts.utils.config_loader import ConfigLoader
+from Scripts.utils.unattended import agree, ask, make_exclusive, run_to_completion
+from Scripts.utils.validation import validate_operator_cidr as _validate_operator_cidr
 
 VERSION = "1.0"
 DEFAULT_DOMAIN = os.environ.get('NOAH_DOMAIN', '')
@@ -149,12 +151,21 @@ def check_repository_root():
 
 @click.group(invoke_without_command=True)
 @click.version_option(version=VERSION, prog_name="NOAH")
+@click.option('--non-interactive', is_flag=True, envvar='NOAH_NON_INTERACTIVE',
+              help='Never ask a question: a missing value is an error naming its option.')
+@click.option('--events', is_flag=True, envvar='NOAH_EVENTS',
+              help='Also print progress as JSON lines, prefixed with "::noah:: ".')
 @click.pass_context
-def cli(ctx: click.Context) -> None:
+def cli(ctx: click.Context, non_interactive: bool, events: bool) -> None:
     """NOAH - Network Operations & Automation Hub
 
     Automates deployment of open source information systems on Kubernetes
     """
+    # In the environment, so that the commands this one runs behave the same.
+    for name, wanted in (('NOAH_NON_INTERACTIVE', non_interactive), ('NOAH_EVENTS', events)):
+        if wanted:
+            os.environ[name] = '1'
+
     # Show the ASCII banner on interactive launches only (skipped when output
     # is piped/redirected or under CI, to keep machine-readable output clean).
     if sys.stdout.isatty():
@@ -216,28 +227,6 @@ def _inventory_node_ip(project_root: Path) -> str | None:
     return (data.get('compute_node') or {}).get('public_ip')
 
 
-def _validate_operator_cidr(operator_cidr: str | None) -> str:
-    """Same rule as Infra/aws/variables.tf: one IPv4 prefix, never the world."""
-    import ipaddress
-    if not operator_cidr:
-        raise click.UsageError(
-            "--operator-cidr <your-ip>/32 is required: the only source allowed to "
-            "reach SSH and the Kubernetes API. The Cilium host policy uses it on "
-            "every target, and so does the nftables host firewall outside AWS "
-            "(docs/DESIGN.md F6, H4)."
-        )
-    try:
-        network = ipaddress.IPv4Network(operator_cidr, strict=False)
-    except ValueError as exc:
-        raise click.UsageError(f"--operator-cidr {operator_cidr}: {exc}") from exc
-    if network.prefixlen == 0:
-        raise click.UsageError(
-            "--operator-cidr 0.0.0.0/0 would open SSH and the Kubernetes API to "
-            "the Internet. Give your own address, e.g. 203.0.113.7/32."
-        )
-    return str(network)
-
-
 @cluster.command()
 @click.option('--node', default=None, help='Single node IP (default single-node mode)')
 @click.option('--nodes', default=None,
@@ -297,6 +286,9 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     """Provision K3s + bootstrap FluxCD against a GitOps repo (SSH deploy key)."""
     from Scripts.security.canonical_store import get_canonical_store
     store = get_canonical_store(Path(__file__).parent)
+    if ctx.get_parameter_source('git_token') is click.core.ParameterSource.COMMANDLINE:
+        click.echo("⚠️  --git-token shows in the process list and the shell history: "
+                   "prefer the GITHUB_TOKEN variable.", err=True)
 
     # H4: outside AWS nothing else closes the API server, kubelet and etcd.
     # The AWS target is recognised by its live inventory (deleted on destroy).
@@ -311,7 +303,7 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
     # remote IS the GitOps repo (run_bootstrap normalizes any URL form).
     # Explicit flags always win; prompt only when nothing is recorded.
     if not domain:
-        domain = store.get_cluster_domain() or click.prompt('Primary domain for the cluster')
+        domain = store.get_cluster_domain() or ask('Primary domain for the cluster', '--domain')
     # cluster-vars gets NODE_PUBLIC_IP from the canonical store, and DNS follows
     # it. After a destroy/apply the Elastic IP has changed: refuse a stale one.
     inventory_ip = _inventory_node_ip(Path(__file__).parent)
@@ -331,14 +323,14 @@ def bootstrap(ctx, node, nodes, ha, domain, flux_repo, flux_branch, flux_path,
             flux_repo = r.stdout.strip()
         except (subprocess.CalledProcessError, FileNotFoundError):
             flux_repo = ''
-        flux_repo = flux_repo or click.prompt('GitOps repository URL (HTTPS or SSH)')
+        flux_repo = flux_repo or ask('GitOps repository URL (HTTPS or SSH)', '--flux-repo')
 
     # Single-node mode: default --node to the public IP recorded by `setup gitops
     # --node-ip` so the operator doesn't re-enter the same IP. If nothing was
     # recorded, prompt for it rather than erroring out. An explicit --node always
     # wins; --nodes / --ha are unaffected (HA mode still requires explicit --nodes).
     if not node and not nodes and not ha:
-        node = store.get_node_public_ip() or click.prompt('Single node IP (single-node mode)')
+        node = store.get_node_public_ip() or ask('Single node IP (single-node mode)', '--node')
 
     rc = cluster_bootstrap(
         node=node,
@@ -436,7 +428,7 @@ def cluster_preflight(ctx, node, ssh_user, ssh_key, node_ip, with_stalwart):
     root = Path(__file__).parent
     recorded = get_canonical_store(root).get_node_public_ip()
     node_ip = node_ip or _inventory_node_ip(root) or recorded
-    node = node or recorded or click.prompt('Node address')
+    node = node or recorded or ask('Node address', '--node')
     passed, _ = run_preflight(
         node=node, ssh_user=ssh_user, ssh_key=ssh_key, node_ip=node_ip,
         with_stalwart=with_stalwart or app_enabled(root / 'gitops', 'stalwart'),
@@ -532,7 +524,11 @@ def garage_admin_init(ctx, force):
     to it: node SSH key, rpc_secret, admin token, owner S3 key, cloud provider
     credentials, OpenTofu state passphrase.
     """
-    from Scripts.garage.admin_store import create_admin_identity, ensure_admin_secrets, get_admin_store
+    from Scripts.garage.admin_store import (
+        create_admin_identity,
+        ensure_admin_secrets,
+        get_admin_store,
+    )
     root = Path.cwd()
     click.echo("[VERBOSE] Creating the Garage administration secret domain...")
     key_file = create_admin_identity(root, force=force)
@@ -577,8 +573,11 @@ def garage_admin_show(ctx, field):
 @click.option('--field', 'fields', multiple=True, metavar='NAME=VALUE',
               help='Provider field, repeatable. ovh: client_id, client_secret, '
                    'project_service.')
+@click.option('--stdin', 'from_stdin', is_flag=True,
+              help='Read the fields as one JSON object on standard input. The other '
+                   'options show the secret in the process list and shell history.')
 @click.pass_context
-def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, region, fields):
+def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, region, fields, from_stdin):
     """File the cloud provider API credentials in secret domain 3 (G13).
 
     A token able to snapshot the Garage volumes reads all of Garage without
@@ -601,6 +600,15 @@ def garage_admin_set_cloud(ctx, provider, access_key_id, secret_access_key, regi
     for field in fields:
         name, _, value = field.partition('=')
         values[name] = value
+    if {'secret_access_key', 'client_secret', 'session_token'} & set(values):
+        click.echo("⚠️  A secret on the command line shows in the process list and the "
+                   "shell history: prefer --stdin.", err=True)
+    if from_stdin:
+        import json
+        try:
+            values.update(json.load(sys.stdin))
+        except ValueError as exc:
+            raise click.UsageError(f"--stdin expects a JSON object: {exc}") from exc
     # E10: a misspelt name would be stored under a key nothing ever reads.
     if provider not in CLOUD_FIELDS:
         raise click.UsageError(f"Unknown provider {provider!r}: {', '.join(CLOUD_FIELDS)}.")
@@ -729,7 +737,25 @@ def garage_infra(ctx):
     """OpenTofu wrapper feeding Infra/<target>/ from secret domain 3"""
 
 
-def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
+def _ssh_public_keys(root: Path) -> dict:
+    """The two public keys Infra/<target>/ asks for. An exported TF_VAR_* wins:
+    on a deployed platform another cluster key would replace the machine's."""
+    from Scripts.garage.admin_store import ensure_ssh_key, get_admin_store
+    keys = {}
+    if not os.environ.get('TF_VAR_compute_ssh_public_key'):
+        public_key = Path.home() / '.ssh' / 'id_ed25519.pub'
+        if not public_key.exists():
+            raise click.UsageError(
+                f"{public_key} not found. Create it with `ssh-keygen -t ed25519`, or "
+                "export TF_VAR_compute_ssh_public_key.")
+        keys['TF_VAR_compute_ssh_public_key'] = public_key.read_text().strip()
+    if not os.environ.get('TF_VAR_garage_ssh_public_key'):
+        keys['TF_VAR_garage_ssh_public_key'] = ensure_ssh_key(get_admin_store(root))[1].strip()
+    return keys
+
+
+def _tofu(subcommand: list, target: str, extra_args: list | None = None,
+          stdout=None) -> int:
     """Run `tofu` in Infra/<target>/ with the domain-3 environment.
 
     The state passphrase (G14) and the cloud credentials (G13) arrive through
@@ -737,7 +763,11 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
     touches a .tfvars — that file is gitignored precisely because it is where
     they would otherwise end up.
     """
-    from Scripts.garage.admin_store import get_admin_store, require_admin_identity, tofu_environment
+    from Scripts.garage.admin_store import (
+        get_admin_store,
+        require_admin_identity,
+        tofu_environment,
+    )
     root = Path.cwd()
     require_admin_identity(root)
     infra_dir = root / 'Infra' / target
@@ -753,8 +783,12 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None) -> int:
             "`noah garage admin init` first: without it OpenTofu would write "
             "the whole topology to disk in the clear (G14)."
         )
+    if subcommand[0] in ('plan', 'apply', 'destroy'):
+        env.update(_ssh_public_keys(root))
+    if os.environ.get('NOAH_NON_INTERACTIVE'):
+        env['TF_INPUT'] = 'false'
     cmd = ['tofu', *subcommand, *(extra_args or [])]
-    rc = subprocess.run(cmd, cwd=infra_dir, env=env).returncode
+    rc = run_to_completion(cmd, cwd=infra_dir, env=env, stdout=stdout)
     if rc == 0 and subcommand == ['destroy']:
         from Scripts.security.canonical_store import get_canonical_store
         store = get_canonical_store(root)
@@ -857,20 +891,48 @@ def garage_infra_init(ctx, target):
 @click.option('--operator-cidr', required=True,
               help='Prefix the operator reaches SSH from. 0.0.0.0/0 is refused (§16.7).')
 @click.option('--node-count', type=int, default=None, help='Garage nodes: 2 (development) or 3 (production). Default: 2; on ovh, those already deployed after the first apply, and 0 means none (NO BACKUP).')
+@click.option('--out', default=None, type=click.Path(dir_okay=False),
+              help='Save the plan (encrypted), for `apply --plan`. A summary without '
+                   'values goes beside it, in <name>.json.')
 @click.pass_context
-def garage_infra_plan(ctx, target, operator_cidr, node_count):
+def garage_infra_plan(ctx, target, operator_cidr, node_count, out):
     """tofu plan"""
-    sys.exit(_tofu(['plan'], target, _infra_vars(target, operator_cidr, node_count)))
+    args = _infra_vars(target, operator_cidr, node_count)
+    if out:
+        args.append(f'-out={Path(out).resolve()}')
+    rc = _tofu(['plan'], target, args)
+    if rc == 0 and out:
+        _summarise_plan(target, Path(out).resolve())
+    sys.exit(rc)
+
+
+def _summarise_plan(target: str, plan: Path) -> None:
+    """Write what the plan changes, names only: its values include secrets."""
+    import json
+    import tempfile
+    with tempfile.TemporaryFile() as raw:
+        if _tofu(['show', '-json'], target, [str(plan)], stdout=raw):
+            raise click.ClickException("The saved plan cannot be read.")
+        raw.seek(0)
+        changes = json.load(raw).get('resource_changes', [])
+    plan.with_suffix('.json').write_text(json.dumps([
+        {'action': '+'.join(c['change']['actions']), 'type': c['type'], 'address': c['address']}
+        for c in changes if c['change']['actions'] not in (['no-op'], ['read'])]))
 
 
 @garage_infra.command('apply')
 @click.option('--target', default='aws', show_default=True)
-@click.option('--operator-cidr', required=True)
+@click.option('--operator-cidr', default=None, help='Required without --plan.')
 @click.option('--node-count', type=int, default=None, help='Garage nodes: see `plan --help`')
 @click.option('--auto-approve', is_flag=True, default=False)
+@click.option('--plan', 'plan', default=None, type=click.Path(exists=True, dir_okay=False),
+              help='Apply exactly this plan, saved by `plan --out`. No other option is needed.')
 @click.pass_context
-def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve):
+def garage_infra_apply(ctx, target, operator_cidr, node_count, auto_approve, plan):
     """tofu apply"""
+    if plan:
+        sys.exit(_tofu(['apply'], target, [str(Path(plan).resolve())]))
+    operator_cidr = operator_cidr or ask('Operator prefix (<your-ip>/32)', '--operator-cidr')
     args = _infra_vars(target, operator_cidr, node_count)
     if auto_approve:
         args.append('-auto-approve')
@@ -917,7 +979,7 @@ def garage_infra_destroy(ctx, target, operator_cidr, auto_approve):
     if auto_approve:
         args.append('-auto-approve')
     else:
-        click.confirm(f"Destroy every machine of Infra/{target}?", abort=True)
+        agree(f"Destroy every machine of Infra/{target}?", '--auto-approve', abort=True)
     rc = _tofu(['destroy'], target, args)
     if target != 'aws':  # Spot requests exist on AWS only
         sys.exit(rc)
@@ -1209,7 +1271,7 @@ def reset(force):
         click.echo(f"  {p!s:<20} ({desc})")
     click.echo("")
 
-    if not force and not click.confirm("Proceed?", default=False):
+    if not force and not agree("Proceed?", '--force', default=False):
         click.echo("Aborted.")
         return
 
@@ -1236,7 +1298,7 @@ def reset(force):
         click.echo("Environment reset. Run 'python3 noah.py setup initialize' to start fresh.")
 
 @setup.command()
-@click.option('--domain', required=True, prompt='Your domain (e.g. example.com)',
+@click.option('--domain', default=None,
               help='Your domain (replaces example.com / ${DOMAIN} throughout gitops/)')
 @click.option('--node-ip', 'node_ip', default=None,
               help='Public IP (EC2 EIP) external-dns should publish; replaces '
@@ -1267,10 +1329,16 @@ def reset(force):
 def gitops(ctx, domain, node_ip, profile, with_nextcloud, with_stalwart, with_jitsi,
            with_crowdsec, with_backups):
     """Prepare gitops/: substitute domain, fill secrets, encrypt. Then git push to GitHub."""
-    from Scripts.gitops.gitops_init import PROFILES, app_enabled, crowdsec_enabled, setup_gitops
+    from Scripts.gitops.gitops_init import (
+        PROFILES,
+        app_enabled,
+        crowdsec_enabled,
+        setup_gitops,
+    )
     from Scripts.security.canonical_store import get_canonical_store
 
     project_root = Path(__file__).parent
+    domain = domain or ask('Your domain (e.g. example.com)', '--domain')
 
     # The AWS inventory, when present, holds the only address that is certainly
     # current: the store keeps the previous Elastic IP across a destroy/apply.
@@ -1360,6 +1428,26 @@ def update_sops():
         click.echo("")
         print_status("SOPS update failed - check messages above", "ERROR")
         sys.exit(1)
+
+@setup.command()
+@click.option('--yes', is_flag=True, help='Do not ask before committing and pushing.')
+def publish(yes):
+    """Commit gitops/, and nothing else, then push it for Flux"""
+    from Scripts.installer.publish import publish_gitops
+    publish_gitops(Path.cwd(), yes)
+
+@setup.command('export-keys')
+@click.argument('domain', type=click.Choice(['cluster', 'storage']))
+@click.argument('output', type=click.Path(dir_okay=False))
+@click.option('--passphrase-stdin', is_flag=True, help='Read the passphrase on standard input.')
+def export_keys_cmd(domain, output, passphrase_stdin):
+    """Save one of the two sets of keys in an encrypted file (open it with `age -d`)"""
+    from Scripts.installer.escrow import export_keys
+    passphrase = (sys.stdin.readline().rstrip('\n') if passphrase_stdin else
+                  ask('Passphrase', '--passphrase-stdin', hide_input=True, confirmation_prompt=True))
+    names = export_keys(Path.cwd(), domain, Path(output).resolve(), passphrase)
+    click.echo(f"✅ {output}: {len(names)} files. Keep it OFF this machine, "
+               "with its passphrase elsewhere, and apart from the other set of keys.")
 
 @setup.command()
 @click.pass_context
@@ -1503,6 +1591,75 @@ def override(ctx, service, domain, subdomain, namespace):
         click.echo(f"\nUpdated configuration for {service}:")
         click.echo(f"  FQDN: {result['fqdn']}")
         click.echo(f"  Namespace: {result['namespace']}")
+
+@cli.command('install')
+@click.option('--answers', 'answers_path', type=click.Path(exists=True, dir_okay=False),
+              help='JSON file of answers (docs/DEPLOYMENT_GUIDE.md). Default: '
+                   '.noah/answers.json, else questions.')
+@click.option('--prepare', is_flag=True,
+              help='Stop before anything is created: checks, keys and plan only.')
+@click.option('--yes', is_flag=True, help='Create the machines without showing the plan first.')
+@click.option('--approved-plan', default=None, metavar='SHA256',
+              help='Create the machines only if this is the saved plan.')
+def install_cmd(answers_path, prepare, yes, approved_plan):
+    """Install NOAH from start to finish, or resume where it stopped"""
+    from Scripts.installer.runner import plan_digest, run_install
+    from Scripts.installer.steps import (
+        SERVICES,
+        TARGETS,
+        Answers,
+        answers_file,
+        load_answers,
+        save_answers,
+    )
+
+    root = Path.cwd()
+    source = Path(answers_path) if answers_path else answers_file(root)
+    answers = load_answers(source)
+    if not source.exists():
+        target = ask('Where', '--answers', type=click.Choice(TARGETS))
+        existing = target == 'existing'
+        answers = Answers(
+            target=target,
+            domain=ask('Domain', '--answers'),
+            operator_cidr=ask('Your public address (<ip>/32)', '--answers'),
+            node=ask('Server address for SSH', '--answers') if existing else '',
+            node_ip=ask('Server public address', '--answers') if existing else '',
+            garage_nodes=2 if existing else ask('Storage machines (0: no backup)', '--answers', type=int, default=2),
+            port25_lifted=target == 'ovh' and agree(
+                'Has OVHcloud lifted the port 25 restriction of the project?', '--answers'),
+            **{name: agree(f'Deploy {name}?', '--answers', default=True) for name in SERVICES})
+    errors = answers.errors()
+    if errors:
+        raise click.UsageError('Answers to fix:\n' + '\n'.join(f'  {k}: {v}' for k, v in errors.items()))
+    save_answers(root, answers)
+
+    def approve(plan: Path) -> bool:
+        if approved_plan:
+            return plan_digest(plan) == approved_plan
+        return yes or agree('Create these machines? They are billed by the provider.', '--yes')
+
+    sys.exit(run_install(root, answers, prepare=prepare, approve=approve))
+
+
+@cli.command('web')
+@click.option('--port', default=8686, show_default=True, type=click.IntRange(1024, 65535))
+@click.option('--no-browser', is_flag=True, help='Print the address only.')
+def web_cmd(port, no_browser):
+    """Install and watch NOAH from a browser, on this machine only"""
+    from Scripts.installer.web.app import serve
+    serve(Path.cwd(), port, open_browser=not no_browser)
+
+
+# One command at a time on the same state, whoever starts it: this terminal,
+# another one or the web interface (DESIGN.md U5).
+make_exclusive(
+    destroy, bootstrap, add_nodes, garage_admin_init, garage_admin_set_cloud,
+    garage_deploy_cmd, garage_provision_cmd, garage_nat_cmd, garage_infra_init,
+    garage_infra_plan, garage_infra_apply, garage_infra_power, garage_infra_destroy,
+    init, apply_secrets, initialize, reset, gitops, publish, backup_run_cmd,
+    backup_restore_cmd, install_cmd, secrets.commands['rotate'],
+)
 
 if __name__ == '__main__':
     try:

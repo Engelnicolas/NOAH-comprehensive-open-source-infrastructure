@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Already running{% endblock %}
+{% block main %}
+<h1>NOAH is already running something</h1>
+<p class="lead"><code>{{ holder }}</code></p>
+<p>Two commands would work on the same state. Wait for this one to finish, here or in the terminal that started it.</p>
+<p class="actions"><a class="button" href="/">Go to the dashboard</a></p>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Where{% endblock %}
+{% block main %}
+<h1>Where should NOAH run?</h1>
+<form method="post" action="/install/target" data-choices>
+<fieldset class="cards">
+  <legend class="visually-hidden">Target</legend>
+  {% for value, title, detail in (
+    ("ovh", "OVHcloud", "NOAH creates the machines in your Public Cloud project."),
+    ("aws", "AWS", "NOAH creates the machines in your account."),
+    ("existing", "A server I have", "Ubuntu Server 26.04, 4 cores and 16 GB at least, a fixed public address and SSH by key.")) %}
+  <label class="card"><input type="radio" name="target" value="{{ value }}"{{ " checked" if answers.target == value }} required>
+    <span><strong>{{ title }}</strong>{{ detail }}</span></label>
+  {% endfor %}
+</fieldset>
+{{ ui.problem(errors, "target") }}
+
+<section data-for="ovh aws">
+  <h2>Storage and backups</h2>
+  <p>Backups go to separate machines that the cluster cannot reach into.<span data-for="ovh"> At OVHcloud, the project must be attached to a vRack.</span></p>
+  <fieldset class="options">
+    <legend class="visually-hidden">Storage machines</legend>
+    <label><input type="radio" name="garage_nodes" value="2"{{ " checked" if answers.garage_nodes == 2 }}><span><strong>2 storage machines</strong> Daily backups, for a trial or a small team.</span></label>
+    <label><input type="radio" name="garage_nodes" value="3"{{ " checked" if answers.garage_nodes == 3 }}><span><strong>3 storage machines</strong> Daily backups that survive the loss of a machine without a pause.</span></label>
+    <label data-for="ovh"><input type="radio" name="garage_nodes" value="0"{{ " checked" if answers.garage_nodes == 0 }}><span><strong>None</strong> <em class="warn">No backup.</em> Losing the server loses the data.</span></label>
+  </fieldset>
+  {{ ui.problem(errors, "garage_nodes") }}
+</section>
+
+<section data-for="ovh">
+  <h2>Port 25</h2>
+  <p>OVHcloud restricts outbound mail on new projects and, while it does, also refuses the firewall rules NOAH creates, even without mail. Ask support to lift it first.</p>
+  <label class="tick"><input type="checkbox" name="port25_lifted"{{ " checked" if answers.port25_lifted }}><span>OVHcloud support has confirmed that the restriction is lifted for this project</span></label>
+</section>
+
+<section data-for="existing">
+  <h2>The server</h2>
+  <p class="banner warn"><strong>No backup.</strong> NOAH sets up no storage on an existing server. Add Garage later to get daily backups.</p>
+  {{ ui.text("node", "Address for SSH", answers.node, errors, placeholder="203.0.113.10") }}
+  {{ ui.text("node_ip", "Public address", answers.node_ip, errors, "The address your domain will point to. The same one, unless the server is behind a router.", "203.0.113.10") }}
+  {{ ui.text("ssh_user", "SSH user", answers.ssh_user, errors, "It needs sudo without a password.") }}
+  {{ ui.text("ssh_key", "SSH private key file", answers.ssh_key, errors, "On this machine. Leave empty to use your usual key.", "~/.ssh/id_ed25519") }}
+</section>
+<p class="actions"><button class="primary">Continue</button></p>
+</form>
+{% endblock %}

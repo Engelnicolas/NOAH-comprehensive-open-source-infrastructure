@@ -29,6 +29,9 @@ urllib3>=2.7.0
 # Template rendering
 Jinja2>=3.1.6
 
+# Web interface of the installer (`noah.py web`)
+aiohttp>=3.14.0
+
 # Rich terminal output and formatting
 rich>=15.0.0
 typer>=0.25.1

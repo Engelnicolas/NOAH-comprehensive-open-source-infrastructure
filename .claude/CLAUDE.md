@@ -42,6 +42,8 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `Scripts/security/` | `canonical_store.py` (cluster store, refuses Garage admin keys), `security_manager.py` (secret generators), `sops_client.py`, `set_cloudflare_token.py`, rotation |
 | `Scripts/garage/` | `admin_store.py` (second Age identity, `tofu_environment`), `garage_deploy.py`, `garage_provision.py` |
 | `Scripts/core_helm/authentik_credentials.py` | `password show-password` and the admin accounts summary |
+| `Scripts/installer/` | `noah.py install` and `noah.py web` (DESIGN.md U): `steps.py` is the list of commands, `checks.py` what is looked at before spending, `jobs.py` the detached jobs and the masking of secrets, `web/` the pages. A renamed CLI option must follow in `steps.py` (tested) |
+| `Scripts/utils/unattended.py` | `ask`/`agree` (never call `click.prompt`/`confirm` directly), `emit`, the `.noah/lock` shared by every modifying command (`make_exclusive` in `noah.py`), `run_to_completion` |
 | `Scripts/env_init/` | `setup initialize`, `setup doctor`, Cloudflare wizard |
 | `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |
@@ -54,7 +56,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `gitops/infrastructure/crowdsec/` | CrowdSec and its WAF (DESIGN.md W), on by default, `setup gitops --without-crowdsec` leaves both out: a kustomize *Component* that also patches the HelmRelease of Traefik (plugin, middleware) |
 | `Tests/` | pytest suite (`pytest.ini` excludes the `integration` and `cluster` markers) |
 | `docs/` | Deployment Guide, Operations Guide, design record (`DESIGN.md`), index, `images/` (SVG diagrams) |
-| `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
+| `.noah/`, `Age/`, `Secrets/`, `Kube/`, `Infra/**/*.tfstate`, `infra-inventory.json` | local only, gitignored |
 
 **`docs/DESIGN.md` is the design record**: every decision, test and verification
 identifier cited in code comments (`G…`, `N…`, `H…`, `D…`, `T…`, `V…`, `Q…`), plus a map
@@ -70,11 +72,14 @@ Specifications of work **not yet done** stay outside the repository, in `../Spec
 ## Commands
 
 ```bash
+python3 noah.py web | install            # guided installation (never run for real yet)
 python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflare wizard (apt-only)
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
 python3 noah.py garage infra init|plan|apply|power|destroy --operator-cidr <ip>/32
 python3 noah.py garage nat|deploy|provision|status --from-infra Infra/aws/infra-inventory.json
 python3 noah.py setup gitops --domain example.com --node-ip <ip> [--profile minimal|full] [--with-<app>|--without-<app>]
+python3 noah.py setup publish            # commits gitops/ only, pushes main
+python3 noah.py setup export-keys cluster|storage <file>   # two files, never one (U11)
 python3 noah.py cluster preflight --node <ip> [--node-ip <public ip>]   # host contract, read-only
 python3 noah.py cluster bootstrap --operator-cidr <ip>/32 [--flux-branch <b>]   # required everywhere (F6); deploy-key token from $GITHUB_TOKEN
 python3 noah.py cluster verify | status | welcome-mail | destroy
@@ -180,9 +185,8 @@ badge at the top of the README).
 
 - **EC2 descriptions**: security group rule descriptions accept only
   `a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*`. No em dash, no `§`: the apply fails half-way.
-- **`garage infra`** does not pass the SSH public keys: export
-  `TF_VAR_compute_ssh_public_key` and `TF_VAR_garage_ssh_public_key` (Deployment Guide,
-  step 1). `destroy` needs them too.
+- **`garage infra`** passes `~/.ssh/id_ed25519.pub` as the compute key: on machines created
+  with another one, export `TF_VAR_compute_ssh_public_key` or the plan replaces them.
 - **An EC2 instance cannot reach its own Elastic IP.** Anything running on the node must
   use `127.0.0.1` or the private IP (Cilium `k8sServiceHost` is `127.0.0.1`); anything
   run from the workstation uses the public address (kubeconfig, `cluster verify`).
@@ -243,7 +247,8 @@ behaviour, in the same commit. Diagrams are hand-written SVG in one style (see
 | `NOAH_DOMAIN` | Default domain for CLI commands |
 | `GITHUB_TOKEN` / `GIT_TOKEN` | Git provider token for deploy key registration |
 | `AUTHENTIK_BOOTSTRAP_TOKEN` | Enables the live checks of `noah test headlamp/cilium` |
-| `TF_VAR_*` | OpenTofu inputs not supplied by the wrapper (SSH public keys, `mail_enabled`, `mail_ptr_domain`) |
+| `NOAH_NON_INTERACTIVE` / `NOAH_EVENTS` | Same as `noah.py --non-interactive` / `--events` |
+| `TF_VAR_*` | OpenTofu inputs not supplied by the wrapper (another compute SSH key, `mail_enabled`, `mail_ptr_domain`) |
 
 ## Tooling in `.claude/`
 

@@ -109,26 +109,17 @@ in a file:
 
 ```bash
 python3 noah.py garage admin init          # once: creates Age/garage-admin.txt
-python3 noah.py garage admin set-cloud --provider aws \
-        --access-key-id … --secret-access-key …
+python3 noah.py garage admin set-cloud --provider aws --stdin
+        # {"access_key_id": "…", "secret_access_key": "…"}, then Ctrl-D
 python3 noah.py garage infra init
 python3 noah.py garage infra plan  --operator-cidr 203.0.113.4/32
 python3 noah.py garage infra apply --operator-cidr 203.0.113.4/32
 ```
 
-**Two variables are not supplied by the wrapper** and have no default: the
-public halves of the cluster and Garage SSH keys. Export them before
-`plan`/`apply`, or OpenTofu stops to prompt for them:
-
-```bash
-export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
-export TF_VAR_garage_ssh_public_key="$(python3 - <<'EOF'
-from pathlib import Path
-from Scripts.garage.admin_store import ensure_ssh_key, get_admin_store
-print(ensure_ssh_key(get_admin_store(Path.cwd()))[1].strip())
-EOF
-)"
-```
+The wrapper supplies the two SSH public keys: `~/.ssh/id_ed25519.pub` for the cluster,
+the one of the Garage store for the storage nodes. An exported
+`TF_VAR_compute_ssh_public_key` wins: use it on machines created with another key, or
+the plan replaces them.
 
 When no credentials were filed with `garage admin set-cloud`, the AWS provider
 falls back to the standard credential chain (`AWS_PROFILE`, `aws login`, …).
@@ -260,7 +251,6 @@ Without it, the provider reads `~/.ovh.conf`, and the project is given by
 `export TF_VAR_project_id=<project id>`. Then:
 
 ```bash
-export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
 python3 noah.py garage infra init  --target ovh
 python3 noah.py garage infra plan  --target ovh --operator-cidr 203.0.113.4/32
 python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
@@ -296,7 +286,6 @@ for production, `--node-count 0` to leave it out.
 By hand beforehand: attach the project to a vRack.
 
 ```bash
-export TF_VAR_compute_ssh_public_key="…" TF_VAR_garage_ssh_public_key="…"   # as for AWS, above
 python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
 python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json

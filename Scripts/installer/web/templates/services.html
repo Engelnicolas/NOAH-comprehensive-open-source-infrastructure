@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Applications{% endblock %}
+{% block main %}
+<h1>Domain and applications</h1>
+<form method="post" action="/install/services">
+<section>
+  <h2>Domain</h2>
+  {% if zones %}
+  <div class="field">
+    <label for="domain">Domain</label>
+    <p class="hint" id="domain-hint">The domains your Cloudflare token reaches. Applications get names under it, such as auth.{{ answers.domain or zones[0] }}.</p>
+    <select id="domain" name="domain" aria-describedby="domain-hint">
+    {% if answers.domain and answers.domain not in zones %}<option selected>{{ answers.domain }}</option>{% endif %}
+    {% for zone in zones %}<option{{ " selected" if zone == answers.domain }}>{{ zone }}</option>{% endfor %}
+    </select>
+    {{ ui.problem(errors, "domain") }}
+  </div>
+  {% else %}
+  {{ ui.text("domain", "Domain", answers.domain, errors, "Cloudflare did not give a list: record its token on the previous screen, or type the name.", "example.com") }}
+  {% endif %}
+</section>
+<section>
+  <h2>Applications</h2>
+  <p>Single sign-on and the cluster console are always there.</p>
+  {% if not deployed %}
+  <p class="presets"><button type="button" data-preset="minimal">Minimal</button> <button type="button" data-preset="full">Full</button></p>
+  {% endif %}
+  <div class="options" data-applications>
+  {% for name, title, detail, keep in (
+    ("nextcloud", "Nextcloud", "Files, calendars and contacts.", True),
+    ("stalwart", "Mail", "A mail server for the domain. Without it, the other applications send no message.", True),
+    ("jitsi", "Jitsi Meet", "Video meetings. Guests need no account.", False)) %}
+    {% set locked = deployed and keep and answers[name] %}
+    <label><input type="checkbox" name="{{ name }}"{{ " checked" if answers[name] }}{{ " disabled" if locked }}><span><strong>{{ title }}</strong> {{ detail }}
+      {% if keep %}<em>{{ "Holds data: it cannot be removed from a running platform." if locked else "Cannot be removed after the installation." }}</em>{% endif %}</span></label>
+    {% if locked %}<input type="hidden" name="{{ name }}" value="on">{% endif %}
+  {% endfor %}
+  </div>
+  <h3>Protection</h3>
+  <div class="options">
+    <label><input type="checkbox" name="crowdsec"{{ " checked" if answers.crowdsec }}><span><strong>CrowdSec and its web firewall</strong> Watch the web traffic for attacks. They raise alerts and block nobody until you decide so.</span></label>
+  </div>
+</section>
+<section>
+  <h2>Your address</h2>
+  <p>The only one allowed to reach SSH and the Kubernetes API. It is the public address of <strong>this machine</strong>, where NOAH runs. It should be a fixed one: if it changes, you are locked out.</p>
+  {{ ui.text("operator_cidr", "Public address", answers.operator_cidr, errors, placeholder="203.0.113.7/32") }}
+  <input type="hidden" name="seen_ip" id="seen_ip" value="{{ answers.seen_ip }}">
+  <p class="actions"><button type="button" data-my-address>Find it</button> <span class="hint" data-my-address-result role="status">Asks Cloudflare which address it sees.</span></p>
+</section>
+<p class="actions"><button class="primary">Continue</button></p>
+</form>
+{% endblock %}

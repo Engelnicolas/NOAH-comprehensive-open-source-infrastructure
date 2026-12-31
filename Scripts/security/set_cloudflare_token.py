@@ -74,6 +74,9 @@ def main() -> int:
     group.add_argument("--stdin", action="store_true", help="Read token from stdin")
     args = parser.parse_args()
 
+    if not args.stdin and (args.token or args.token_flag):
+        print("[WARNING] A token on the command line shows in the process list and the "
+              "shell history: prefer --stdin.", file=sys.stderr)
     if args.stdin:
         token = sys.stdin.read()
     elif args.token_flag:

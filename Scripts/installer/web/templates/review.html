@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Review{% endblock %}
+{% block main %}
+<h1>Review</h1>
+<p class="lead">{{ answers.domain }}, {{ {"ovh": "on OVHcloud", "aws": "on AWS", "existing": "on your server " ~ answers.node}[answers.target] }}.{{ " Its machines already exist." if created and answers.cloud else " Nothing has been changed yet." }}</p>
+<section>
+  <h2>Before you spend anything</h2>
+  {{ ui.checklist(checks) }}
+</section>
+{% if blocked %}
+<p class="actions"><a class="button primary" href="/install/review">Check again</a> <span class="hint">Fix the points marked in red first. Accounts are on <a href="/install/accounts">their own screen</a>.</span></p>
+{% elif not ready %}
+<section>
+  <h2>{{ "Work out the machines" if answers.cloud else "Check the server" }}</h2>
+  <p>{{ "OpenTofu lists exactly what it would create. This creates nothing and costs nothing." if answers.cloud else "NOAH connects by SSH and reads the state of the server. It changes nothing." }}</p>
+  <form method="post" action="/install/prepare"><p class="actions"><button class="primary">{{ "Prepare the list" if answers.cloud else "Check the server" }}</button></p></form>
+</section>
+{% else %}
+{% if answers.cloud %}
+<section>
+  <h2>Machines and network</h2>
+  {% if changes %}
+  <p class="banner warn"><strong>{{ {"ovh": "OVHcloud", "aws": "AWS"}[answers.target] }} bills these resources from the moment they exist.</strong> See its price list for the amounts.</p>
+  <table>
+    <thead><tr><th scope="col">Action</th><th scope="col">Resource</th><th scope="col">Name</th></tr></thead>
+    <tbody>
+    {% for c in changes %}
+      <tr><td><span class="state {{ 'failed' if 'delete' in c.action else 'done' }}">{{ {"create": "Create", "update": "Change", "delete": "Delete", "delete+create": "Replace", "create+delete": "Replace"}[c.action]|default(c.action) }}</span></td><td>{{ c.type }}</td><td><code>{{ c.address }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>The machines already exist: nothing to create.</p>
+  {% endif %}
+</section>
+{% endif %}
+<section>
+  <h2>Domain records</h2>
+  <p>The cluster creates these in Cloudflare, and keeps them up to date.</p>
+  <ul class="records">{% for kind, name in records %}<li><span>{{ kind }}</span> <code>{{ name }}</code></li>{% endfor %}</ul>
+</section>
+<section>
+  <h2>Then, in order</h2>
+  <ol class="plain">{% for s in steps %}<li>{{ s.title }}</li>{% endfor %}</ol>
+  {% if commits %}
+  <h3>Commits that will be pushed with the configuration</h3>
+  <ul class="plain">{% for c in commits %}<li><code>{{ c }}</code></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+<form method="post" action="/install/run">
+  <input type="hidden" name="digest" value="{{ digest }}">
+  <p class="actions"><button class="primary">{{ "Create the machines and install" if changes else "Install" }}</button> <span class="hint">You can close this page while it runs.</span></p>
+</form>
+{% endif %}
+{% endblock %}

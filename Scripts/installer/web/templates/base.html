@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · NOAH</title>
+<link rel="icon" href="/static/logo.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="28" height="28">NOAH</a>
+  <span class="where">Installer, on this machine only</span>
+</header>
+<div class="shell">
+{% block rail %}
+{% if stage in stage_ids %}
+<nav class="rail" aria-label="Installation">
+  <ol>
+  {% set current = (stage_ids).index(stage) %}
+  {% for key, label in stages %}
+    <li class="{{ 'past' if loop.index0 < current else 'here' if loop.index0 == current else 'next' }}">
+      <a href="/install/{{ key }}"{% if key == stage %} aria-current="step"{% endif %}>{{ label }}</a></li>
+  {% endfor %}
+  </ol>
+</nav>
+{% endif %}
+{% endblock %}
+<main>
+{% block main %}{% endblock %}
+</main>
+</div>
+</body>
+</html>

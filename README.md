@@ -132,10 +132,20 @@ python3 noah.py cluster verify              # 15 to 45 minutes
 python3 noah.py password show-password      # Authentik admin: akadmin
 ```
 
+The same steps can be driven for you, from a browser or from the terminal. Both run the
+commands above, show the machines before creating them, and resume where they stopped:
+
+```bash
+python3 noah.py web        # seven screens, on http://127.0.0.1:8686, this machine only
+python3 noah.py install    # the same in the terminal
+```
+
+The guided installation is new and **has not yet installed a real platform**. See the
+[Deployment Guide](docs/DEPLOYMENT_GUIDE.md#guided-installation).
+
 > [!IMPORTANT]
-> `garage infra plan/apply` also needs the two SSH public keys as `TF_VAR_*` variables,
-> and `setup initialize` installs system packages with `apt` only. Both are covered, with
-> every other prerequisite, in the [Deployment Guide](docs/DEPLOYMENT_GUIDE.md).
+> `setup initialize` installs system packages with `apt` only. This and every other
+> prerequisite are covered in the [Deployment Guide](docs/DEPLOYMENT_GUIDE.md).
 
 ## Service access
 
@@ -205,7 +215,9 @@ today.
 
 ```
 noah.py
-├── setup         initialize · gitops · doctor · update-sops · reset
+├── web           the installer in a browser, on this machine only
+├── install       the whole installation, or what is left of it
+├── setup         initialize · gitops · publish · export-keys · doctor · update-sops · reset
 ├── garage        admin {init, show, set-cloud} · infra {init, plan, apply, power, destroy}
 │                 nat · deploy · provision · status
 ├── cluster       bootstrap · verify · status · add-nodes · destroy
@@ -218,7 +230,8 @@ noah.py
 └── status        overall status of deployed services
 ```
 
-Every command takes `--help`.
+Every command takes `--help`. In a script, `noah.py --non-interactive` turns every
+question into an error, and `--events` adds progress as JSON lines.
 
 ## Repository layout
 

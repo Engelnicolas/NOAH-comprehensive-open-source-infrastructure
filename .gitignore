@@ -196,6 +196,12 @@ gitops/infrastructure/cert-manager-issuers/cloudflare-secret.enc.yaml
 gitops/infrastructure/external-dns/cloudflare-secret.enc.yaml
 
 ############################
+# Installer (answers, plan, #
+# job logs)                #
+############################
+.noah/
+
+############################
 # Infrastructure as code   #
 ############################
 # The OpenTofu state is encrypted (G14) but has no business in the repository,

@@ -698,7 +698,8 @@ class TestDeployedMark:
              patch("Scripts.garage.admin_store.tofu_environment",
                    return_value={"TF_VAR_state_passphrase": "x"}), \
              patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
-             patch.object(noah.subprocess, "run", return_value=MagicMock(returncode=rc)):
+             patch.object(noah, "_ssh_public_keys", return_value={}), \
+             patch.object(noah, "run_to_completion", return_value=rc):
             assert noah._tofu([subcommand], "ovh") == rc
         assert store.set_cluster_deployed.call_args_list == ([((False,),)] if cleared else [])
 
