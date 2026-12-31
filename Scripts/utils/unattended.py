@@ -90,18 +90,36 @@ def exclusive(root: Path, command: str):
             del os.environ["NOAH_LOCK_HELD"]
 
 
-def make_exclusive(*commands: click.Command) -> None:
-    """Take the lock around the callback of each Click command."""
-    def guard(callback):
-        @functools.wraps(callback)
-        def locked(*args, **kwargs):
-            context = click.get_current_context()
-            with exclusive(Path.cwd(), context.command_path.partition(" ")[2]):
-                return callback(*args, **kwargs)
-        return locked
+def _wrap(command: click.Command, *guards) -> None:
+    callback = command.callback
 
+    @functools.wraps(callback)
+    def guarded(*args, **kwargs):
+        name = click.get_current_context().command_path.partition(" ")[2]
+        with contextlib.ExitStack() as stack:
+            for guard in guards:
+                stack.enter_context(guard(name, kwargs))
+            return callback(*args, **kwargs)
+
+    command.callback = guarded
+
+
+def _record(name: str, kwargs: dict):
+    from Scripts.utils.history import recorded
+    # Only what cannot be a secret: the application, or the service.
+    return recorded(Path.cwd(), name, str(kwargs.get("app") or kwargs.get("service") or ""))
+
+
+def make_exclusive(*commands: click.Command) -> None:
+    """Take the lock around each Click command, and record it in the history."""
     for command in commands:
-        command.callback = guard(command.callback)
+        _wrap(command, lambda name, _: exclusive(Path.cwd(), name), _record)
+
+
+def make_recorded(*commands: click.Command) -> None:
+    """Record commands that change nothing, and need no lock."""
+    for command in commands:
+        _wrap(command, _record)
 
 
 def run_to_completion(cmd: list[str], **kwargs) -> int:

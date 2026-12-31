@@ -98,7 +98,13 @@ from Scripts.security.rotate_cli import register_rotate_command  # type: ignore
 from Scripts.security.security_manager import BACKUP_APPS  # type: ignore
 from Scripts.security.security_manager import NoahSecurityManager as SecretManager
 from Scripts.utils.config_loader import ConfigLoader
-from Scripts.utils.unattended import agree, ask, make_exclusive, run_to_completion
+from Scripts.utils.unattended import (
+    agree,
+    ask,
+    make_exclusive,
+    make_recorded,
+    run_to_completion,
+)
 from Scripts.utils.validation import validate_operator_cidr as _validate_operator_cidr
 
 VERSION = "1.0"
@@ -1715,6 +1721,7 @@ make_exclusive(
     init, apply_secrets, initialize, reset, gitops, publish, backup_run_cmd,
     backup_restore_cmd, clean_dns, install_cmd, uninstall_cmd, secrets.commands['rotate'],
 )
+make_recorded(cluster_verify, welcome_mail)
 
 if __name__ == '__main__':
     try:

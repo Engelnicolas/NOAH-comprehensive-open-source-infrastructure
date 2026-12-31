@@ -49,10 +49,12 @@ from Scripts.installer.steps import (
     uninstall_steps,
     write_private,
 )
+from Scripts.utils import history
 from Scripts.utils.unattended import lock_holder, state_dir
 
 HERE = Path(__file__).parent
 IDLE_SECONDS = 30 * 60
+HISTORY_SHOWN = 50
 COOKIE = "noah_session"
 HEADERS = {
     "Content-Security-Policy": (
@@ -78,6 +80,15 @@ INSTALL, PREPARE, REMOVE = "Installation", "Preparation", "Removal"
 RESTORE = {app: f"Restore of {app.capitalize()}" for app in ("authentik", "nextcloud", "stalwart")}
 
 
+def duration(seconds: float) -> str:
+    seconds = round(seconds)
+    if seconds < 60:
+        return f"{seconds} s"
+    if seconds < 3600:
+        return f"{seconds // 60} min {seconds % 60:02d} s"
+    return f"{seconds // 3600} h {seconds % 3600 // 60:02d} min"
+
+
 class Installer:
     def __init__(self, root: Path, port: int):
         self.root, self.port = root, port
@@ -88,6 +99,11 @@ class Installer:
         self.login_token = secrets.token_urlsafe(32)
         self.templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True,
                                      undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
+        self.templates.filters |= {
+            "clock": lambda at: f"{datetime.fromtimestamp(at):%H:%M:%S}",
+            "day": lambda at: f"{datetime.fromtimestamp(at):%A %-d %B %Y}",
+            "iso": lambda at: datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"),
+            "duration": duration}
         self.templates.filters["when"] = lambda iso: datetime.fromisoformat(iso).astimezone().strftime("%d %b, %H:%M")
 
     # --- plumbing ---
@@ -97,7 +113,8 @@ class Installer:
 
     def page(self, name: str, *, status: int = 200, **context) -> web.Response:
         text = self.templates.get_template(f"{name}.html").render(
-            **{"stages": STAGES, "stage": name, "stage_ids": [s[0] for s in STAGES], "errors": {}, **context})
+            **{"stages": STAGES, "stage": name, "stage_ids": [s[0] for s in STAGES], "errors": {},
+               "restorable": [app for app in RESTORE if getattr(self.answers(), app, True)], **context})
         return web.Response(text=text, content_type="text/html", status=status)
 
     def answers(self) -> Answers:
@@ -148,7 +165,6 @@ class Installer:
             address=store.get_node_public_ip() if store else "",
             backups=bool(store and store.get_garage_endpoint()), services=services,
             jobs=jobs[:8], running=next((j for j in jobs if j["state"] == "running"), None),
-            machines=deployed_target(self.root, answers),
             busy=lock_holder(self.root), escrowed=self.escrowed(), actions=ACTIONS,
             started=answers_file(self.root).exists(), last_verify=self.last_job(ACTIONS["verify"][0]))
 
@@ -166,6 +182,26 @@ class Installer:
         except Busy as exc:
             return self.page("busy", status=409, holder=str(exc))
         raise web.HTTPSeeOther(f"/jobs/{job}")
+
+    # --- settings ---
+
+    async def settings(self, request: web.Request) -> web.Response:
+        store, answers = await asyncio.to_thread(fresh_store, self.root), self.answers()
+        names = {"nextcloud": "Nextcloud", "stalwart": "Stalwart", "jitsi": "Jitsi Meet", "crowdsec": "CrowdSec"}
+        return self.page(
+            "settings", answers=answers, github=bool(self.github_token), escrowed=self.escrowed(),
+            deployed=bool(store and store.is_cluster_deployed()),
+            domain=(store.get_cluster_domain() if store else None) or answers.domain,
+            address=store.get_node_public_ip() if store else "",
+            backups=bool(store and store.get_garage_endpoint()),
+            applications=["Authentik", "Headlamp", "Hubble",
+                          *(title for name, title in names.items() if getattr(answers, name))])
+
+    async def activity(self, request: web.Request) -> web.Response:
+        busy = bool(lock_holder(self.root)) or any(j["state"] == "running" for j in self.jobs.list())
+        runs = await asyncio.to_thread(history.read, self.root, busy)
+        return self.page("activity", runs=runs[:HISTORY_SHOWN], more=len(runs) > HISTORY_SHOWN,
+                         zone=datetime.now().astimezone().tzname())
 
     # --- the seven screens ---
 
@@ -390,6 +426,10 @@ class Installer:
         found = [e["items"] for e in self.jobs.events(job["id"]) if e["event"] == "snapshots"] if job else []
         return job, sorted(found[-1], key=lambda s: s["time"], reverse=True) if found else []
 
+    def has_backups(self) -> bool:
+        store = fresh_store(self.root)
+        return bool(store and store.get_garage_endpoint())
+
     async def restore(self, request: web.Request, error: str = "") -> web.Response:
         app = request.match_info["app"]
         if app not in RESTORE:
@@ -397,7 +437,7 @@ class Installer:
         listing, snapshots = self.snapshots(app)
         domain = await asyncio.to_thread(recorded_domain, self.root, self.answers())
         return self.page("restore", status=422 if error else 200, app=app, error=error, domain=domain,
-                         listing=listing, snapshots=snapshots)
+                         listing=listing, snapshots=snapshots, backups=await asyncio.to_thread(self.has_backups))
 
     async def start_restore(self, request: web.Request) -> web.Response:
         app, form = request.match_info["app"], await request.post()
@@ -541,6 +581,7 @@ def make_app(root: Path, port: int) -> tuple[web.Application, Installer]:
         web.get("/install/finish", i.finish), web.post("/api/password", i.password),
         web.post("/install/export", i.export), web.post("/install/confirm", i.confirm),
         web.get("/restore/{app}", i.restore), web.post("/restore/{app}", i.start_restore),
+        web.get("/settings", i.settings), web.get("/settings/activity", i.activity),
         web.get("/remove", i.remove), web.post("/remove", i.start_remove),
         web.get("/jobs/{job}", i.show_job), web.get("/api/jobs/{job}", i.poll_job),
         web.post("/jobs/{job}/cancel", i.cancel_job),

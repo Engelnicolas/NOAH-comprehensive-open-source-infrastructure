@@ -45,6 +45,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `Scripts/installer/` | `noah.py install` and `noah.py web` (DESIGN.md U): `steps.py` is the list of commands, `checks.py` what is looked at before spending, `jobs.py` the detached jobs and the masking of secrets, `web/` the pages. A renamed CLI option must follow in `steps.py` (tested) |
 | `container/` | `container/noah <command>`: `noah.py` in an image with every tool (U14-U16). Never publish a port, never copy the repository into the image |
 | `Scripts/utils/unattended.py` | `ask`/`agree` (never call `click.prompt`/`confirm` directly), `emit`, the `.noah/lock` shared by every modifying command (`make_exclusive` in `noah.py`), `run_to_completion` |
+| `Scripts/utils/history.py` | activity log (U19): a new modifying command goes in `make_exclusive` (`noah.py`) and in `TITLES` |
 | `Scripts/env_init/` | `setup initialize`, `setup doctor`, Cloudflare wizard |
 | `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |

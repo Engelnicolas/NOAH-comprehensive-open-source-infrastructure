@@ -923,6 +923,10 @@ starts the read-only commands (`cluster verify`, `cluster status`, `setup doctor
 It also **restores** an application from a listed backup and **removes** the platform. Both
 ask you to type the domain. A restore cannot be stopped half-way from the page.
 
+**Settings → Activity log** draws every step carried out from this machine, in the page or in
+a terminal, with its time, duration and result. The source is `.noah/history.jsonl`. It does
+not know what Flux does on its own, nor what was done from another machine.
+
 Commands that change something run **one at a time**, in the terminal and in the page: the
 second one is refused and names the first (`.noah/lock`).
 

@@ -4,10 +4,14 @@
 {% block main %}
 <h1>Restore {{ app|capitalize }}</h1>
 <p class="lead">The application stops, and its current data is replaced with that of the backup. Everything added since is lost.</p>
+{% if not backups and not snapshots %}
+<p class="banner warn"><strong>There is nothing to restore.</strong> No storage machine is recorded, so this platform has no backup.</p>
+{% else %}
 <form method="post" action="/jobs">
   <p class="actions"><button name="action" value="backup-{{ app }}"{{ " class=primary" if not snapshots }}>{{ "Look for backups again" if snapshots else "Look for backups" }}</button>
   {% if listing %}<span class="hint">List read {{ listing.started|when }}</span>{% endif %}</p>
 </form>
+{% endif %}
 {% if snapshots %}
 <form method="post" action="/restore/{{ app }}">
 <section>

@@ -48,6 +48,7 @@ from pathlib import Path
 import click  # type: ignore
 import yaml  # type: ignore
 
+from Scripts.utils import history
 from Scripts.utils.unattended import agree, emit, non_interactive
 
 
@@ -549,6 +550,7 @@ def _run_ansible_with_progress(cmd: list, cwd: Path, env: dict) -> int:
             click.echo(f"\n{_RULE}")
             click.echo(click.style(f" Phase {phase_index}: {current_phase}", bold=True))
             emit("phase", index=phase_index, name=current_phase)
+            history.phase(current_phase)
             click.echo(_RULE)
             continue
 

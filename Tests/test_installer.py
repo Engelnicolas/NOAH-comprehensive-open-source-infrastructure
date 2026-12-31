@@ -29,7 +29,7 @@ from Scripts.installer.steps import (
     steps_for,
     uninstall_steps,
 )
-from Scripts.utils import unattended
+from Scripts.utils import history, unattended
 
 REPO = Path(__file__).resolve().parents[1]
 STUB = '''import json, os, pathlib, sys
@@ -488,3 +488,42 @@ class TestContainer:
         for line in (self.FOLDER / "requirements.in").read_text().splitlines():
             if line and not line.startswith("#"):
                 assert re.search(rf"^{re.escape(line.replace('.', '-'))}==", lock, re.MULTILINE), line
+
+
+class TestHistory:
+    @pytest.fixture(autouse=True)
+    def on(self, root, monkeypatch):
+        monkeypatch.setattr(history, "ENABLED", True)
+        monkeypatch.delenv("NOAH_RUN", raising=False)
+        self.root = root
+
+    def test_steps_belong_to_the_command_that_ran_them(self):
+        with history.recorded(self.root, "install"), history.recorded(self.root, "cluster bootstrap"):
+            history.phase("NOAH bootstrap — phase 2, install primary K3s server")
+            history.phase("NOAH bootstrap — phase 4, validate cluster")
+        with pytest.raises(SystemExit), history.recorded(self.root, "backup restore", "nextcloud"):
+            sys.exit(1)
+        restore, install = history.read(self.root, busy=False)
+        assert (restore["title"], restore["state"]) == ("Restore: Nextcloud", "failed")
+        bootstrap, = install["steps"]
+        assert [s["title"] for s in bootstrap["steps"]] == ["Install primary K3s server", "Validate cluster"]
+        assert all(s["end"] >= s["start"] and s["state"] == "done" for s in bootstrap["steps"])
+
+    def test_command_without_an_end(self):
+        history._write(self.root, id="a", parent="", command="cluster bootstrap", subject="")
+        assert history.read(self.root, busy=True)[0]["state"] == "running"
+        assert history.read(self.root, busy=False)[0]["state"] == "interrupted"
+
+    def test_commands_are_recorded_without_their_arguments(self):
+        CliRunner().invoke(noah.cli, ["garage", "admin", "set-cloud", "--provider=ovh",
+                                      "--field=client_secret=planted-secret"])
+        text = (self.root / ".noah/history.jsonl").read_text()
+        assert "garage admin set-cloud" in text and "planted-secret" not in text
+        assert (self.root / ".noah/history.jsonl").stat().st_mode & 0o077 == 0
+
+    def test_every_recorded_command_has_a_title(self):
+        for name in history.TITLES:
+            command = noah.cli
+            for part in name.split():
+                command = command.commands[part]
+            assert command.callback.__name__ and hasattr(command.callback, "__wrapped__"), name

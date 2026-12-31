@@ -9,6 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from Scripts.installer import checks, dns
 from Scripts.installer.steps import load_answers, plan_file, save_answers
 from Scripts.installer.web import app as webapp
+from Scripts.utils import history
 from Tests.test_installer import answers, root  # noqa: F401  (fixture)
 
 PORT = 8686
@@ -78,7 +79,7 @@ def test_every_page_renders_without_outside_resource_or_inline_code(root):  # no
     save_answers(root, answers())
 
     async def scenario(client, _):
-        for page in ("", *(f"install/{key}" for key, _ in webapp.STAGES if key != "run")):
+        for page in ("", "settings", "settings/activity", "remove", "restore/authentik", *(f"install/{key}" for key, _ in webapp.STAGES if key != "run")):
             reply = await client.get(f"/{page}", headers={**HOST, **client.auth})
             text = await reply.text()
             assert reply.status == 200, page
@@ -236,4 +237,25 @@ def test_restore_needs_a_listed_backup_and_the_domain(platform):
         assert (await client.post(f"/jobs/{job['id']}/cancel", headers=headers)).status == 409
         assert (platform / "calls").read_text().splitlines()[-1] == \
             "backup restore nextcloud --snapshot=834e4bdf --yes"
+    browse(platform, scenario)
+
+
+def test_activity_log_shows_each_step_with_its_time(platform, monkeypatch):
+    monkeypatch.setattr(history, "ENABLED", True)
+    monkeypatch.delenv("NOAH_RUN", raising=False)
+    with history.recorded(platform, "install"), history.recorded(platform, "cluster bootstrap"):
+        history.phase("phase 1, <b>prerequisites</b>")
+
+    async def scenario(client, _):
+        headers = {**HOST, **client.auth}
+        reply = await client.get("/settings/activity", headers=headers)
+        text = await reply.text()
+        assert reply.status == 200 and "Install the cluster" in text and "&lt;b&gt;" in text.lower()
+        assert re.search(r"<time datetime=\"\d{4}-\d\d-\d\dT[^\"]+\">\d\d:\d\d:\d\d</time>", text)
+        assert "style=" not in text  # refused by the CSP
+        assert "example.com" in await (await client.get("/settings", headers=headers)).text()
+        for page in ("/", "/settings", "/install/target"):
+            menu = await (await client.get(page, headers=headers)).text()
+            for link in ("/restore/nextcloud", "/settings/activity", "/remove"):
+                assert f'href="{link}"' in menu
     browse(platform, scenario)

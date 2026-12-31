@@ -315,6 +315,7 @@ Ansible, page, stop, cancel); never with Docker, nor on arm64.
 | **U16** | The container outlives the page while a job runs | It ends with its first process, and would take OpenTofu with it |
 | **U17** | `uninstall` deletes the machines, then the records, and only those carrying the mark of external-dns (`owner=noah`) | While it runs, external-dns creates them again; afterwards they point at an address given to someone else |
 | **U18** | No removal from the page for a server installed by hand | `cluster destroy` acts on the machine it runs on, not on a remote node |
+| **U19** | Each command writes its own start, end and result to `.noah/history.jsonl`, with the phases of the bootstrap; the page only draws it. Name and application only, never the arguments | The log is the same for the terminal and the page, and some arguments are secrets |
 
 QU2 (applying a saved plan with enforced encryption) is **confirmed** on a local resource
 (`Tests/test_installer.py`); AWS Spot requests remain to be tried. QU3 (reading the port 25
