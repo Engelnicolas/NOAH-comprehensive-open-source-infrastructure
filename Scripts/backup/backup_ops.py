@@ -188,8 +188,7 @@ def restore(app: str, snapshot: str = "latest") -> None:
 
     if app == "nextcloud":
         # Cached rows and file locks of the replaced database.
-        _kubectl("-n", app, "exec", "statefulset/nextcloud-redis-master", "--", "sh", "-c",
-                 f'REDISCLI_AUTH="$(cat "$REDIS_PASSWORD_FILE")" redis-cli EVAL "{REDIS_CLEAR}" 0')
+        _kubectl("-n", app, "exec", "deployment/nextcloud-redis", "--", "redis-cli", "EVAL", REDIS_CLEAR, "0")
     _resume(app)
     _kubectl("-n", app, "patch", "cronjob", "backup", "-p", '{"spec":{"suspend":false}}')
     _suspend_flux(False)

@@ -66,6 +66,13 @@ spec:
           $CONFIG = array (
             'allow_local_remote_servers' => true,
           );
+        # Nextcloud writes the database host in config.php at installation and
+        # never reads the environment again: this moves the existing ones.
+        database.config.php: |-
+          <?php
+          $CONFIG = array (
+            'dbhost' => 'nextcloud-db',
+          );
       # OIDC client credentials for the before-starting hook below (from the
       # nextcloud-oidc Secret, same values the provision Job registers in
       # Authentik).
@@ -121,39 +128,24 @@ spec:
           exit 0
     internalDatabase:
       enabled: false
-    # Bundled PostgreSQL subchart is enabled below; the chart still reads the
-    # application-side DB credentials from externalDatabase.existingSecret
-    # (POSTGRES_USER/POSTGRES_PASSWORD env), so both must point at the same
-    # Secret keys.
+    # database.yaml and redis.yaml: the chart only bundles archived images.
     externalDatabase:
+      enabled: true
       type: postgresql
+      host: nextcloud-db
+      database: nextcloud
       existingSecret:
         enabled: true
         secretName: nextcloud-app
         usernameKey: db-username
         passwordKey: db-password
-    postgresql:
+    externalRedis:
       enabled: true
-      global:
-        postgresql:
-          auth:
-            username: nextcloud
-            database: nextcloud
-            existingSecret: nextcloud-app
-            secretKeys:
-              adminPasswordKey: db-root-password
-              userPasswordKey: db-password
-      primary:
-        persistence:
-          enabled: true
-          size: 8Gi
-    redis:
-      enabled: true
-      # architecture: standalone is the chart default — single node, no replicas.
-      auth:
+      host: nextcloud-redis
+      existingSecret:
         enabled: true
-        existingSecret: nextcloud-app
-        existingSecretPasswordKey: redis-password
+        secretName: nextcloud-app
+        passwordKey: redis-password
     persistence:
       enabled: true
       size: 50Gi

@@ -311,6 +311,31 @@ class TestCommands:
         with pytest.raises(click.ClickException, match="failed"):
             backup_ops.run_backup("authentik")
 
+    def test_nextcloud_jobs_and_application_share_one_database(self):
+        """DESIGN.md D21: a name left behind backs up, or restores, the wrong one."""
+        folder = ROOT / "gitops/apps-extra/nextcloud"
+        database = [d for d in yaml.safe_load_all((folder / "database.yaml").read_text()) if d]
+        cache = [d for d in yaml.safe_load_all((folder / "redis.yaml").read_text()) if d]
+        values = yaml.safe_load((folder / "helmrelease.yaml").read_text())["spec"]["values"]
+        (host,) = [d["metadata"]["name"] for d in database if d["kind"] == "Service"]
+        (redis,) = [d["metadata"]["name"] for d in cache if d["kind"] == "Service"]
+        assert values["externalDatabase"]["host"] == host and values["externalRedis"]["host"] == redis
+        assert f"'dbhost' => '{host}'" in values["nextcloud"]["configs"]["database.config.php"]
+        jobs = (ROOT / "gitops/apps-extra/backup/nextcloud/cronjobs.yaml").read_text()
+        assert jobs.count(f"value: {host}\n") == 2
+        assert f"deployment/{redis}" in Path(backup_ops.__file__).read_text()
+
+    def test_nextcloud_uses_no_archived_image(self):
+        """Bitnami's archive gets no security fix; the subcharts use nothing else."""
+        folder = ROOT / "gitops/apps-extra/nextcloud"
+        values = yaml.safe_load((folder / "helmrelease.yaml").read_text())["spec"]["values"]
+        assert not {"postgresql", "redis", "mariadb"} & set(values)
+        listed = yaml.safe_load((folder / "kustomization.yaml").read_text())["resources"]
+        assert {"database.yaml", "redis.yaml"} <= set(listed)
+        for name in ("database.yaml", "redis.yaml"):
+            text = (folder / name).read_text()
+            assert "image: bitnami" not in text and "${" not in text
+
     def test_every_workload_exists_in_the_manifests(self):
         assert set(backup_ops.WORKLOADS) == set(BACKUP_APPS)
         assert re.search(r"name: stalwart\b", (ROOT / "gitops/apps-extra/stalwart/statefulset.yaml").read_text())

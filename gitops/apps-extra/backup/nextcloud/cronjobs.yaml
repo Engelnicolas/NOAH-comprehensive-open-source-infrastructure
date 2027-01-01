@@ -36,7 +36,7 @@ spec:
               command: [sh, /scripts/dump-db.sh]
               env:
                 - name: PGHOST
-                  value: nextcloud-postgresql
+                  value: nextcloud-db
                 - name: PGUSER
                   value: nextcloud
                 - name: PGPASSWORD
@@ -215,7 +215,7 @@ spec:
               command: [sh, /scripts/restore-db.sh]
               env:
                 - name: PGHOST
-                  value: nextcloud-postgresql
+                  value: nextcloud-db
                 - name: PGUSER
                   value: postgres
                 - name: PGPASSWORD
