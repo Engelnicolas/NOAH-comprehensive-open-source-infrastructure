@@ -1121,14 +1121,27 @@ class TestInfraOvh:
             code = self._code(name)
             for word in ("random_password", "tls_private_key", "remote-exec",
                          "local-exec", "user_data", "application_key"):
-                assert word not in code, f"{name}: {word}"
+                if (name, word) != ("garage.tf", "user_data"):  # the firewall, below
+                    assert word not in code, f"{name}: {word}"
 
     def test_the_garage_nodes_are_closed_to_the_internet(self):
-        """They have a public address (H12): never the open `default` group."""
+        """They have a public address (H12), and maybe no security group (H14)."""
         code = self._code("garage.tf")
-        assert "security_group_ids = [ovh_cloud_security_group.garage[0].id]" in code
-        assert "use_default_security_group" not in code
         assert "0.0.0.0" not in code
+        assert "ignore_changes = [image_id, user_data]" in code
+        template = (REPO_ROOT / "Infra/ovh/garage-firewall.yaml.tftpl").read_text()
+        script, = yaml.safe_load(template)["bootcmd"]
+        assert "policy drop;" in script
+        opened = [line.strip() for line in script.splitlines() if "tcp dport" in line]
+        assert opened == ["ip saddr ${compute_ip} tcp dport { 22, 443, 3900 } accept",
+                          "ip saddr { ${garage_ips} } tcp dport 3901 accept"]
+
+    def test_garage_deploy_checks_that_firewall_first(self):
+        plays = yaml.safe_load((REPO_ROOT / "Ansible/deploy-garage.yml").read_text())
+        play = next(p for p in plays if p["hosts"] == "garage_nodes")
+        read, refuse = play["pre_tasks"]
+        assert "noah_garage" in read["command"] and "policy drop" in refuse["assert"]["that"]
+        assert read["when"] == refuse["when"] == "garage_egress | default('') == 'direct'"
 
     def test_the_private_subnet_has_no_gateway(self):
         block = self._code("garage.tf").split(

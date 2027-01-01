@@ -121,6 +121,7 @@ outbound mail); a physical machine has not been tried.
 | **H11** | The Garage nodes refuse a kernel outside the GA series of their release (`garage_ga_kernel_series`, compared with the major.minor of `uname -r`), not a kernel whose name contains `-hwe-`. On AWS the role pins the GA series: it installs `linux-aws-<series>` (`linux-aws-7.0`), then removes the rolling `linux-aws`, `linux-image-aws`, `linux-headers-aws`, `linux-tools-aws` | An HWE kernel never carries `hwe` in its name: the former test passed every kernel. The default `linux-aws` of the AWS images rolls to the HWE series during the release's lifetime; 26.04 has no `linux-aws-lts-26.04` but one metapackage per series |
 | **H12** | *27 December 2026.* On OVHcloud, the cluster and Garage share **one project and one API key**, and a first `garage infra apply` creates both. The Garage nodes go out through their own public address, closed to all inbound Internet traffic by the security group. Reverses E1 (two projects) and E4 (managed gateway) | Owner's choice, for a deployment in one go; **risk accepted**: one stolen key, or a closed account, takes the data and the backups. In one project the two tiers share a subnet, and a gateway on it would give the compute node a second default route |
 | **H13** | A bootstrap that passes the preflight records the `/etc/machine-id` in `.noah/started-machines.json`; on that machine alone, C10 and C11 accept K3s and Cilium (1 January 2027) | The installer promises to resume, and its own K3s made the preflight refuse. The identifier, not the address, which a provider gives to someone else. The egress probes (C9) are in IPv4: the Cilium that Flux installs drops the IPv6 of the host (measured), and they timed out on `api.cloudflare.com` |
+| **H14** | On OVHcloud the Garage nodes carry their own input filter, `inet noah_garage`, loaded by cloud-init (`bootcmd`) before SSH listens; `garage deploy` refuses a node without it. The `default` group is then accepted with a Garage tier, for tests (1 January 2027) | While a project has the port 25 restriction, OVHcloud refuses every security group, even an empty one: there was no Garage without its support. A second barrier once it is lifted. `user_data` is ignored after creation, since changing it reinstalls the machine. Found on the first apply: the allocation pool must contain the fixed addresses yet start below them (the DHCP service takes the first ones), and `compute-private-nic` must wait for Cilium to take the new interface over |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
 AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
@@ -464,13 +465,15 @@ deployment of the network baseline.
   from an address other than the operator's, and IPv6 (the node has an address but did not
   answer from outside). `destroy` (V18) left no instance, volume or key in the project
   (27 December 2026); the 4 hours had cost about 1 EUR (b3-32).
-- **Garage tier on OVHcloud**, written on 27 December 2026, never applied. To check on
-  the first run: both interfaces of a Garage node are configured at first boot, with one default route; the compute
-  instance is updated in place and keeps its public address; the private subnet gets no
-  gateway; the name of the volume in `/dev/disk/by-id` (V13; the compute node shows
-  `virtio-scsi`); Cilium with a second interface; the volume after shelving (V15).
-- **Ubuntu 26.04 (H9)**: deployed on OVHcloud on 27 December 2026 (compute node only), never
-  on AWS or on Garage nodes. The first AWS run checks: K3s v1.30.5 (its
+- **Garage tier on OVHcloud**, deployed on 1 January 2027 on a running cluster, with the
+  project's `default` group. Checked: compute instance updated in place, same public address,
+  no failed request on a site probed every second; one default route everywhere; data disk found by its
+  pattern; 22, 443, 3900, 3901 closed from the Internet, before and during a reboot; each node
+  rebooted in turn: reads go on, writes stop (two nodes), nothing lost. Still open: the
+  security group, a first apply of both tiers at once, the wait of `compute-private-nic` on a
+  new interface, the volume after shelving (V15), the backups of the applications.
+- **Ubuntu 26.04 (H9)**: deployed on OVHcloud on 27 December 2026 (compute node), on 1 January 2027
+  for the Garage nodes, never on AWS. The first AWS run checks: K3s v1.30.5 (its
   bundled containerd and runc) on kernel 7.0 with cgroup v2 only, since systemd 259
   removed v1; Cilium below 1.21 on kernel 7.0; the apt package list of `common`
   (`ebtables` unverified); OpenZFS 2.4 on the Garage nodes. Cloud images are built for

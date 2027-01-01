@@ -57,14 +57,9 @@ variable "mail_enabled" {
 }
 
 variable "use_default_security_group" {
-  description = "Fall back to the project's `default` group, OPEN to the Internet, leaving the nftables host firewall alone in front of the node. For a short test while OVHcloud refuses security group changes (SMTPPort25Restricted). Never with real data, and refused with a Garage tier."
+  description = "Fall back to the project's `default` group, OPEN to the Internet, leaving the nftables firewall of each machine alone in front of it. For a test while OVHcloud refuses security group changes (SMTPPort25Restricted). Never with real data."
   type        = bool
   default     = false
-
-  validation {
-    condition     = !var.use_default_security_group || var.node_count == 0
-    error_message = "The `default` group is open to the Internet and the Garage nodes have a public address: unset use_default_security_group, or deploy without Garage (--node-count 0)."
-  }
 }
 
 variable "meet_enabled" {

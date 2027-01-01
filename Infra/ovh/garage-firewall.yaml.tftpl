@@ -1,0 +1,24 @@
+#cloud-config
+# NOAH - input filter of a Garage node (DESIGN.md H14), same openings as its
+# security group. bootcmd runs at EVERY boot, before sysinit.target and so
+# before SSH listens. Once the nodes exist, `garage deploy` checks the table.
+bootcmd:
+  - |
+    nft -f - <<'RULES'
+    destroy table inet noah_garage
+    table inet noah_garage {
+      chain input {
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+        udp sport 67 udp dport 68 accept
+        meta l4proto ipv6-icmp accept
+        # A private source arriving on the public interface is forged.
+        fib saddr . iif oif missing drop
+        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+        ip saddr ${compute_ip} tcp dport { 22, 443, 3900 } accept
+        ip saddr { ${garage_ips} } tcp dport 3901 accept
+      }
+    }
+    RULES
