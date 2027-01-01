@@ -53,7 +53,7 @@ spec:
                   memory: 1Gi
             # Opens the copy and reads all of it. The export is thrown away.
             - name: check
-              image: stalwartlabs/stalwart:v0.16.27
+              image: stalwartlabs/stalwart:v1.4.0
               command: [sh, -c, "mkdir /tmp/export && stalwart --config /etc/stalwart/config.json --export /tmp/export && rm -r /tmp/export"]
               securityContext:
                 allowPrivilegeEscalation: false

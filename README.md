@@ -82,7 +82,7 @@ Garage nodes keep ZFS snapshots the cluster cannot touch.
 | **Headlamp** | Kubernetes dashboard, OIDC | chart ≥ 0.46.0 |
 | **Hubble UI** | Live network flows, forward-auth | with Cilium |
 | **Nextcloud** *(optional)* | File sync and share, OIDC | chart ≥ 9.4.4 |
-| **Stalwart** *(optional)* | Mail server: SMTP, IMAP, JMAP | v0.16.27 |
+| **Stalwart** *(optional)* | Mail server: SMTP, IMAP, JMAP | v1.4.0 |
 | **Jitsi Meet** *(optional)* | Video meetings | stable-11653 |
 | **coturn** | Relay of Jitsi for networks that block UDP | 4.19.2 |
 | **CrowdSec** and its WAF *(on by default)* | Watch the web traffic; in observation until you let them block | chart 0.24.x (`>=0.24.3 <0.25.0`) |

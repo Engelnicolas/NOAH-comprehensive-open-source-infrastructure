@@ -1,9 +1,9 @@
 ---
-# Stalwart v0.16 on-disk configuration. Deployed as raw manifests (no official
+# Stalwart on-disk configuration. Deployed as raw manifests (no official
 # Helm chart; community charts are 0.x on personal registries — spec §4.1
 # fallback).
 #
-# Unlike v0.15 (a full declarative config.toml), v0.16 keeps ONLY the datastore
+# Unlike v0.15 (a full declarative config.toml), it keeps ONLY the datastore
 # definition on disk. Everything else — listeners, domain, OIDC directory, DKIM
 # signature, TLS certificate — lives inside the datastore as JMAP objects and is
 # reconciled by the stalwart-config provision Job via `stalwart-cli apply`
@@ -19,6 +19,6 @@ metadata:
   namespace: stalwart
 data:
   # DataStore object: RocksDB rooted at the persistent volume mounted at
-  # /var/lib/stalwart (the v0.16 image's data mount point; UID 2000).
+  # /var/lib/stalwart (the image's data mount point; UID 2000).
   config.json: |
     {"@type":"RocksDb","path":"/var/lib/stalwart"}

@@ -1,4 +1,5 @@
 """The restart step of the stalwart-config Job (DESIGN.md deviation 12)."""
+import json
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,19 @@ def test_the_restart_runs_last_and_alone_holds_the_token():
 def test_the_job_may_reach_the_kubernetes_api():
     policy = next(d for d in _docs("networkpolicy.yaml") if d["metadata"]["name"] == "config-job")
     assert any("kube-apiserver" in rule.get("toEntities", []) for rule in policy["spec"]["egress"])
+
+
+def test_the_plan_speaks_the_schema_of_v1(tmp_path, monkeypatch, capsys):
+    """v1 refuses the v0.16 names, and the whole Job with them (DESIGN.md M8)."""
+    for name in ("DKIM_PRIVATE_KEY", "tls.crt", "tls.key"):
+        (tmp_path / name).write_text("x")
+    source = _docs("apply-plan-configmap.yaml")[0]["data"]["render_plan.py"]
+    source = source.replace("/secrets/app/", f"{tmp_path}/").replace("/secrets/tls/", f"{tmp_path}/")
+    monkeypatch.setenv("DOMAIN", "example.com")
+    exec(compile(source, "render_plan.py", "exec"), {"__name__": "__main__"})
+    plan = capsys.readouterr().out
+    for old in ("tlsImplicit", "isEnabled", "requireScopes", "useXForwarded", "autoUpdateFrequency"):
+        assert old not in plan
+    oidc = next(op["value"]["oidc0"] for op in map(json.loads, plan.splitlines()) if op["object"] == "Directory")
+    assert oidc["acceptedAudiences"] == {"stalwart": True}
+    assert not oidc.get("skipAudienceValidation")
