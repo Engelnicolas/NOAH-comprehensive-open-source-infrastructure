@@ -407,7 +407,11 @@ def _register_local_deploy_key(public_key: str) -> bool:
 
 
 def _key_is_accepted_by_remote(repo_url: str, key_file: Path) -> bool:
-    """Return True if the key authenticates successfully against the git remote."""
+    """Return True if the key authenticates successfully against the git remote.
+
+    This key alone, as Flux will: without `IdentitiesOnly` and with the operator's
+    ssh configuration, ssh also offers their own keys, and one of them is accepted.
+    """
     if _is_localhost(repo_url):
         pub = key_file.with_suffix(".pub")
         if not pub.exists():
@@ -423,7 +427,7 @@ def _key_is_accepted_by_remote(repo_url: str, key_file: Path) -> bool:
         env={
             **os.environ,
             "GIT_SSH_COMMAND": (
-                f"ssh -i {key_file} -o StrictHostKeyChecking=no "
+                f"ssh -F /dev/null -i {key_file} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no "
                 "-o BatchMode=yes -o ConnectTimeout=10"
             ),
         },
@@ -670,6 +674,7 @@ def run_bootstrap(
                 node=address, ssh_user=ssh_user, ssh_key=ssh_key,
                 node_ip=declared if address == node_list[0] else None,
                 with_stalwart=with_stalwart, project_root=ansible_dir.parent,
+                starting=True,
             )
             if not passed:
                 click.echo(f"\n✘ {address} does not meet the host contract. Fix it, or "
