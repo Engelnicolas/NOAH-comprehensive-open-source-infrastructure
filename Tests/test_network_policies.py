@@ -254,6 +254,25 @@ class TestStalwartRelay:
             assert len(labels) == 2, 'a namespace-wide sender would include any Job or sidecar pod'
 
 
+class TestStalwartEgress:
+    def test_https_is_open_to_the_spam_lists_and_the_web_interface_only(self):
+        """Dropped, only a log line says so: no phishing lists, and no web interface
+        after a restart once its 30-day copy has expired (M7)."""
+        (policy,) = [d for d in _docs(STALWART) if d['metadata']['name'] == 'stalwart']
+        (rule,) = [r for r in policy['spec']['egress'] if '443' in _ports(r)]
+        assert _ports(rule) == ['443']
+        assert set(rule) == {'toFQDNs', 'toPorts'}
+        assert rule['toFQDNs'] == [{'matchName': name} for name in (
+            'openphish.com', 'raw.githubusercontent.com', 'data.phishtank.com',
+            'cdn.phishtank.com', 'disposable.github.io', 'gist.githubusercontent.com',
+            'github.com', 'release-assets.githubusercontent.com')]
+
+    def test_the_internet_is_otherwise_open_on_port_25_only(self):
+        (policy,) = [d for d in _docs(STALWART) if d['metadata']['name'] == 'stalwart']
+        world = [r for r in policy['spec']['egress'] if 'world' in r.get('toEntities', [])]
+        assert [_ports(r) for r in world] == [['25']]
+
+
 class TestCiliumHelmRelease:
     @pytest.fixture
     def values(self):
