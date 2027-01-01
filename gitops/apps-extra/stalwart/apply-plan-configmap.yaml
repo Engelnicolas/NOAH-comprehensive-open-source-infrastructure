@@ -1,5 +1,5 @@
 ---
-# Renders the declarative Stalwart v0.16 configuration as a `stalwart-cli apply`
+# Renders the declarative Stalwart v1 configuration as a `stalwart-cli apply`
 # plan (NDJSON). Run by the stalwart-config Job's init container, which pipes
 # the output to a file the cli container then applies. Kept as a script (not a
 # static plan) because the DKIM key and TLS certificate are secret material
@@ -18,7 +18,7 @@ metadata:
 data:
   render_plan.py: |
     #!/usr/bin/env python3
-    """Render the Stalwart v0.16 apply plan (NDJSON) from mounted secrets + DOMAIN."""
+    """Render the Stalwart v1 apply plan (NDJSON) from mounted secrets + DOMAIN."""
     import json
     import os
 
@@ -42,7 +42,7 @@ data:
         return {"@type": "upsert", "object": "NetworkListener", "matchOn": ["name"],
                 "value": {name: {"name": name, "protocol": protocol,
                                  "bind": {f"[::]:{port}": True},
-                                 "useTls": use_tls, "tlsImplicit": implicit}}}
+                                 "useTls": use_tls, "implicitTls": implicit}}}
 
     ops = [
         # stdout logging for `kubectl logs` (matchOn @type keeps it idempotent)
@@ -65,9 +65,15 @@ data:
                              "claimUsername": "email",
                              "claimName": "name", "claimGroups": "groups",
                              "usernameDomain": DOMAIN,
-                             "requireScopes": {"openid": True, "email": True}}}},
+                             # Only tokens issued to the `stalwart` client. They
+                             # carry no Stalwart scope, which v1 rejects by
+                             # default; `full` is what lets the administrator
+                             # manage the server, and grants nothing beyond the
+                             # account's own roles (DESIGN.md M8).
+                             "acceptedAudiences": {"stalwart": True},
+                             "unscopedTokens": "full"}}},
         {"@type": "upsert", "object": "Domain", "matchOn": ["name"],
-         "value": {"dom0": {"name": DOMAIN, "isEnabled": True,
+         "value": {"dom0": {"name": DOMAIN, "enable": True,
                             "directoryId": "#oidc0",
                             "dkimManagement": {"@type": "Manual"},
                             "dnsManagement": {"@type": "Manual"},
@@ -123,11 +129,11 @@ data:
         # The web UI is only reached through Traefik. Without these two,
         # Stalwart attributes every request to the ingress pod: the first
         # Internet scanner probing the mail hostname gets that pod banned for
-        # "port scanning" and the UI answers 502 from then on. useXForwarded
+        # "port scanning" and the UI answers 502 from then on. clientIpSource
         # restores the real client address; the allow-list covers a ban taken
         # before this plan first ran (an allowed address overrides a block).
         # 10.42.0.0/16 is the pod range set in the Cilium HelmRelease.
-        {"@type": "update", "object": "Http", "value": {"useXForwarded": True}},
+        {"@type": "update", "object": "Http", "value": {"clientIpSource": "xForwardedFor"}},
         {"@type": "upsert", "object": "AllowedIp", "matchOn": ["address"],
          "value": {"ip0": {"address": "10.42.0.0/16",
                            "reason": "cluster pod network (ingress controller)"}}},
@@ -139,10 +145,10 @@ data:
         # upsert cannot reset the URL prefixes the application is served on.
         {"@type": "upsert", "object": "Application", "matchOn": ["description"],
          "value": {"app0": {"description": "Stalwart Web Interface",
-                            "enabled": True,
+                            "enable": True,
                             "urlPrefix": {"/admin": True, "/account": True},
-                            "resourceUrl": "https://github.com/stalwartlabs/webui/releases/latest/download/webui.zip",
-                            "autoUpdateFrequency": 2592000000,
+                            "resourceUrl": "https://github.com/stalwartlabs/webui/releases/download/v2/webui.zip",
+                            "autoUpdateInterval": 2592000000,
                             "oauthClientId": "stalwart"}}},
         listener("http", 8080, "http", False, False),
         listener("smtp", 25, "smtp", True, False),

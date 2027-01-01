@@ -80,6 +80,22 @@ spec:
         - ports:
             - port: "25"
               protocol: TCP
+    # Lists of the spam filter (phishing links, disposable and free addresses),
+    # with the hosts two of them redirect to; then the web interface and the spam
+    # rules, which are GitHub releases (M7).
+    - toFQDNs:
+        - matchName: openphish.com
+        - matchName: raw.githubusercontent.com
+        - matchName: data.phishtank.com
+        - matchName: cdn.phishtank.com
+        - matchName: disposable.github.io
+        - matchName: gist.githubusercontent.com
+        - matchName: github.com
+        - matchName: release-assets.githubusercontent.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # Server-side OIDC: CoreDNS rewrites auth.<domain> to the ingress controller.
     - toEndpoints:
         - matchLabels:

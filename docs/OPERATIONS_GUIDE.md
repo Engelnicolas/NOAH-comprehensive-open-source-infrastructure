@@ -421,7 +421,7 @@ Test it:
 kubectl -n authentik exec deploy/authentik-worker -- ak test_email <address>
 ```
 
-**Web UI behind the ingress.** The plan sets `useXForwarded` and allow-lists
+**Web UI behind the ingress.** The plan sets `clientIpSource` and allow-lists
 the pod network (`10.42.0.0/16`, set in the Cilium HelmRelease). Without it, Stalwart
 attributes every web request to the ingress controller pod, and the first
 Internet scanner gets that pod banned — the web UI then answers 502.
@@ -458,6 +458,32 @@ what makes mail Authentik sends to a user land in their mailbox. Consequences:
 > needs `hostNetwork` or the PROXY protocol; not done yet.
 
 ---
+
+### Upgrading a platform that runs Stalwart v0.16
+
+Stalwart v1 cannot open the data of v0.16. A new platform is not concerned. On an
+existing one, v0.16 must not start again on migrated data: it writes to it before
+failing (seen on 1 January 2027). In order:
+
+1. `python3 noah.py backup run stalwart`.
+2. Suspend `flux-system` and `apps-extra` **before** merging. Use
+   `--field-manager=flux`: Flux undoes a plain `kubectl patch`.
+
+   ```bash
+   kubectl -n flux-system patch kustomization flux-system apps-extra \
+     --field-manager=flux --type=merge -p '{"spec":{"suspend":true}}'
+   kubectl -n stalwart scale statefulset stalwart --replicas=0
+   ```
+3. In a temporary pod (user 2000, volume `data-stalwart-0`), run
+   [`stalwart-migrate`](https://stalw.art/docs/install/upgrade/from-0-16/quick-guide/)
+   `prepare`, then `run --final`, into a folder **outside** the old store. Answer the
+   OpenID Connect question with the values of the plan (`acceptedAudiences`,
+   `unscopedTokens`). Check that `verify --full` finds no mismatch.
+4. Replace the content of the volume with the new store, files at its root.
+5. Merge, resume both Kustomizations (`"suspend":false`), and start the server once with
+   `STALWART_UPDATE_ROLE_PERMISSIONS=true`, so that the roles get the new permissions.
+
+Backups made with v0.16 can only be restored with v0.16.
 
 ## Video meetings (Jitsi)
 
