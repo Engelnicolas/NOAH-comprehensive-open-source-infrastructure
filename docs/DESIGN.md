@@ -238,7 +238,7 @@ In front of the web applications, from `../Specs/crowdsec.md` (27 December 2026)
 | **W4** | CrowdSec down lets the traffic through | A detection tool must not cut mail and files; the plugin's defaults refuse everything |
 | **W5** | Observation first (`simulation: true`) | False positives are found before they ban a client |
 | **W6** | No link to the CrowdSec service (`DISABLE_ONLINE_API`) | No address leaves the cluster; no community blocklist either |
-| **W7** | Its policies ship with it, with `enableDefaultDeny` off | On a live cluster the baseline would block it before its own stage; on a first install they must not isolate Traefik |
+| **W7** | Its policies ship with it, with `enableDefaultDeny` off | On a live cluster the baseline would block it before its own stage; on a first install they must not isolate Traefik. The policies of Stalwart and Jitsi do the same since 1 January 2027: the first fresh install with the baseline enforced never converged without it |
 | **W8** | Not backed up | Bans last one hour |
 | **W9** | Chart below 0.25, plugin v1.8.5 | 0.x: any minor may break |
 | **W10** | A kustomize Component, WAF included, **on by default** in both profiles (31 December 2026, before AW1-AW8 pass on a cluster); `setup gitops --without-crowdsec` leaves it out | Plugin, middleware and entry point move together. In observation it bans nobody, and it fails open |
