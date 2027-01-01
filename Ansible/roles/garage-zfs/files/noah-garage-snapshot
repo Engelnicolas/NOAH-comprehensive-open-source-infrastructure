@@ -1,0 +1,17 @@
+#!/bin/sh
+# Managed by NOAH - Ansible role garage-zfs.
+# noah-garage-snapshot POOL KEEP: snapshot Garage, then remove the oldest ones.
+set -eu
+pool=$1
+keep=$2
+name="noah-$(date -u +%Y%m%dT%H%M%SZ)"
+# One command, so both datasets are taken at the same instant: metadata and
+# data are only usable together.
+zfs snapshot "$pool/meta@$name" "$pool/data@$name"
+# Counted, not dated: a wrong clock must not expire them. Snapshots with another
+# name are never touched.
+for dataset in meta data; do
+  zfs list -H -d 1 -t snapshot -o name -S createtxg "$pool/$dataset" |
+    grep -E "@noah-[0-9]{8}T[0-9]{6}Z$" | tail -n "+$((keep + 1))" |
+    while read -r old; do zfs destroy "$old"; done
+done

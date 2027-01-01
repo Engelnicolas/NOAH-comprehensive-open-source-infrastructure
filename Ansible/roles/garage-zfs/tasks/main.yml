@@ -224,3 +224,51 @@
 - name: Show the resulting layout
   debug:
     var: garage_zfs_layout.stdout_lines
+
+# Garage has no versioning: an S3 key that can write can delete. Snapshots are
+# out of reach of every S3 key, hence of the cluster (D6, B8).
+- name: Install the snapshot script
+  copy:
+    src: noah-garage-snapshot
+    dest: /usr/local/sbin/noah-garage-snapshot
+    mode: "0755"
+
+- name: Install the snapshot units
+  copy:
+    dest: "/etc/systemd/system/noah-garage-snapshot.{{ item.type }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - type: service
+      content: |
+        # Managed by NOAH - Ansible role garage-zfs.
+        [Unit]
+        Description=NOAH snapshot of Garage
+        RequiresMountsFor={{ garage_metadata_dir }} {{ garage_data_dir }}
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/noah-garage-snapshot {{ garage_zpool }} {{ garage_snapshot_keep }}
+    - type: timer
+      # After the backups (01:10 to 01:40 UTC), at the same second on every node.
+      content: |
+        # Managed by NOAH - Ansible role garage-zfs.
+        [Unit]
+        Description=NOAH daily snapshot of Garage
+
+        [Timer]
+        OnCalendar=*-*-* 03:00:00 UTC
+        AccuracySec=1s
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.type }}"
+
+- name: Start the snapshot timer
+  systemd:
+    name: noah-garage-snapshot.timer
+    enabled: yes
+    state: started
+    daemon_reload: yes
