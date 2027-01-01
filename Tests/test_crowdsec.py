@@ -138,7 +138,7 @@ class TestPolicies:
         text = (CROWDSEC / "networkpolicy.yaml").read_text()
         names = {n["matchName"] for p in docs("networkpolicy.yaml")
                  for rule in p["spec"].get("egress", []) for n in rule.get("toFQDNs", [])}
-        assert names == {"cdn-hub.crowdsec.net", "hub-data.crowdsec.net"}
+        assert names == {"version.crowdsec.net", "cdn-hub.crowdsec.net", "hub-data.crowdsec.net"}
         assert "toEntities" not in text
 
 

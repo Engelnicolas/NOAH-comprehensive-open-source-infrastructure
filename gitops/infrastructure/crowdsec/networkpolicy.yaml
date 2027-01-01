@@ -40,8 +40,10 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    # Rules and their data files, fetched when a pod starts.
+    # Rules and their data files, fetched when a pod starts. `cscli` first asks for
+    # the latest version: refused, no pod gets through its start (DESIGN.md W13).
     - toFQDNs:
+        - matchName: version.crowdsec.net
         - matchName: cdn-hub.crowdsec.net
         - matchName: hub-data.crowdsec.net
       toPorts:
