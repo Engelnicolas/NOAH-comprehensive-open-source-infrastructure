@@ -941,7 +941,7 @@ def _host_port_report(run) -> str:
             f"Declared but not answering on {host}: {', '.join(down)}",
             *([] if host == "127.0.0.1" else [
                 "Run this on the node too: if they answer there, a network in between",
-                "filters them (OVHcloud and port 25)."]),
+                "filters them (many home connections do, for port 25)."]),
             "Otherwise Cilium likely refused the frontend registration. Confirm with:",
             "  kubectl -n kube-system logs -l k8s-app=cilium -c cilium-agent \\",
             "    | grep 'already owned by another service'",
