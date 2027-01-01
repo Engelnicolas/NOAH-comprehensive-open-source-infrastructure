@@ -125,6 +125,17 @@ class TestDefaultDeny:
         assert policy['spec']['enableDefaultDeny'] == {'ingress': True, 'egress': True}
 
 
+class TestFirstInstall:
+    def test_policies_outside_the_baseline_do_not_isolate(self):
+        """They land before the baseline, which waits for their stage to be ready."""
+        files = sorted(REPO_ROOT.glob('gitops/apps-extra/*/networkpolicy.yaml'))
+        assert files
+        for path in files:
+            for policy in _docs(path):
+                assert policy['spec'].get('enableDefaultDeny') == {
+                    'ingress': False, 'egress': False}, f"{path}: {policy['metadata']['name']}"
+
+
 class TestAllowRules:
     # Legitimately portless: the kubelet probes any container port (QH13), and
     # an ICMP rule has types instead of ports.

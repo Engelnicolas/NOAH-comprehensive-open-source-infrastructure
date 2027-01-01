@@ -4,6 +4,10 @@
 # namespace that does not exist would fail the whole baseline.
 # Same two rules as the baseline: pod ports, never Service ports; any new data
 # path ships its allow in the same change.
+# enableDefaultDeny is off, as for CrowdSec (DESIGN.md W7): on a first install these
+# policies land BEFORE the baseline. On, they cut Traefik from the Kubernetes API
+# and the pods from DNS: this stage is never ready, and the baseline waits for it.
+# The denial itself comes from default-deny-all.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -11,6 +15,9 @@ metadata:
   namespace: stalwart
 spec:
   description: "stalwart - public mail, web console, restricted internal relay"
+  enableDefaultDeny:
+    ingress: false
+    egress: false
   endpointSelector:
     matchLabels:
       app: stalwart
@@ -86,6 +93,9 @@ metadata:
   namespace: stalwart
 spec:
   description: "stalwart configuration Job - server API, and Kubernetes API to restart the server"
+  enableDefaultDeny:
+    ingress: false
+    egress: false
   endpointSelector:
     matchExpressions:
       - key: batch.kubernetes.io/job-name
@@ -112,6 +122,9 @@ metadata:
   namespace: traefik
 spec:
   description: "Traefik to the Stalwart web console"
+  enableDefaultDeny:
+    ingress: false
+    egress: false
   endpointSelector: {}
   egress:
     - toEndpoints:
