@@ -318,8 +318,8 @@ step 5.
 | C8 | Inbound TCP 22 and 6443 from the workstation | by the SSH connection itself |
 | C9 | Outbound to `github.com:22`, Let's Encrypt and Cloudflare on 443; TCP 25 if Stalwart sends | blocking (25: advisory) |
 | C10 | No host network inside `10.42.0.0/16` (pods) or `10.43.0.0/16` (Services) | blocking |
-| C11 | Nothing listening on 80, 443 or 6443; no K3s, no Docker | blocking |
-| C12 | Clock synchronised (NTP) | blocking |
+| C11 | Nothing listening on 80, 443 or 6443; no K3s, no Docker. The K3s of an interrupted bootstrap is accepted when this workstation started it | blocking |
+| C12 | Clock synchronised (NTP), within 90 seconds | blocking |
 
 C5 is a requirement, not a starting point: the bootstrap hardens sshd on every target
 (DESIGN.md H10) and from then on refuses passwords, root logins and agent forwarding.
@@ -693,9 +693,11 @@ prefix. Nothing else was changed: the role runs before K3s.
 
 ### `cluster preflight` fails
 
-Each line names the requirement and what was seen. `C11` on a machine that already ran
-NOAH means K3s is installed: `--skip-preflight` with `--force-reset` re-bootstraps on
-purpose. A requirement reported `unknown` blocks too: the preflight does not pass what it
+Each line names the requirement and what was seen. A bootstrap
+that stopped half-way is resumed by running it again: the workstation remembers the machine in
+`.noah/started-machines.json`. `C11` on a machine that already ran NOAH means K3s is installed
+and this file does not know it (another workstation, or a first run with `--skip-preflight`):
+add `--skip-preflight` to go on with it. A requirement reported `unknown` blocks too: the preflight does not pass what it
 could not check.
 
 ### Kustomizations not progressing

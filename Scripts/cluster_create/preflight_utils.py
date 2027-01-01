@@ -13,6 +13,7 @@ what the tests exercise (T6, T7). Nothing here modifies the host.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import subprocess
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from pathlib import Path
 
 import click
 import yaml
+
+from Scripts.utils.unattended import state_dir
 
 OK, FAIL, WARN, UNKNOWN, INFO = "ok", "fail", "warn", "unknown", "info"
 
@@ -44,6 +47,9 @@ EGRESS_TARGETS = [
 ]
 SMTP_PROBE = ("gmail-smtp-in.l.google.com", 25)
 
+# C12. A machine just created answers SSH before its clock is synchronised.
+CLOCK_WAIT_SECONDS = 90
+
 
 @dataclass
 class Check:
@@ -67,7 +73,8 @@ class Check:
 
 def _collect_script(node_ip: str | None, with_stalwart: bool) -> str:
     def probe(host: str, port: int) -> str:
-        return (f"if timeout 5 bash -c '</dev/tcp/{host}/{port}' 2>/dev/null; "
+        # IPv4 only: Cilium drops the IPv6 of the host, and each attempt costs a second.
+        return (f"if timeout 5 bash -c 'read -r a _ < <(getent ahostsv4 {host}); </dev/tcp/$a/{port}' 2>/dev/null; "
                 f"then echo '{host}:{port} open'; else echo '{host}:{port} closed'; fi")
 
     lines = [
@@ -87,7 +94,10 @@ def _collect_script(node_ip: str | None, with_stalwart: bool) -> str:
          " | grep -x active; } | head -3"),
         ("echo '### docker'; { command -v docker; command -v dockerd;"
          " test -S /var/run/docker.sock && echo /var/run/docker.sock; } | head -3"),
-        "echo '### ntp'; timedatectl show -p NTPSynchronized --value 2>/dev/null",
+        "echo '### machine'; cat /etc/machine-id",
+        "ntp() { timedatectl show -p NTPSynchronized --value 2>/dev/null; }",
+        (f"for _ in $(seq {CLOCK_WAIT_SECONDS // 3}); do [ \"$(ntp)\" = no ] || break; sleep 3; done;"
+         " echo '### ntp'; ntp"),
         # ufw.service is active on a stock Ubuntu even when ufw filters nothing:
         # only ENABLED=yes means it does.
         ("echo '### firewall'; grep -qsi '^ENABLED=yes' /etc/ufw/ufw.conf && echo ufw;"
@@ -133,6 +143,26 @@ def collect(node: str, ssh_user: str, ssh_key: str | None,
             "The host contract requires key-based SSH (C5)."
         )
     return parse_sections(result.stdout)
+
+
+# ---------------------------------------------------------------------------
+# Machines NOAH started to install (H13)
+# ---------------------------------------------------------------------------
+
+def _started_file(project_root: Path) -> Path:
+    return project_root / ".noah" / "started-machines.json"
+
+
+def started_machines(project_root: Path) -> list[str]:
+    path = _started_file(project_root)
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def remember_started(project_root: Path, machine: str) -> None:
+    known = started_machines(project_root)
+    if machine not in known:
+        state_dir(project_root)
+        _started_file(project_root).write_text(json.dumps([*known, machine]))
 
 
 # ---------------------------------------------------------------------------
@@ -239,22 +269,27 @@ def check_topology(s: dict, node_ip: str | None) -> Check:
                  "topology B (1:1 NAT) or C (port forwarding). It must be fixed (H5)", False)
 
 
-def check_initial_state(s: dict) -> Check:
+def check_initial_state(s: dict, resumed: bool = False) -> Check:
+    """C11. `resumed`: NOAH started this machine, so its K3s is ours (H13)."""
     if "listen" not in s:
         return Check("C11", "Initial state", UNKNOWN, "ss output missing", True)
     busy = sorted({port for addr in s["listen"]
                    for port in ("80", "443", "6443") if addr.rsplit(":", 1)[-1] == port},
                   key=int)
+    if resumed:
+        busy = [port for port in busy if port != "6443"]
     problems = []
     if busy:
         problems.append(f"port {', '.join(busy)} already listening")
-    if s.get("k3s"):
+    if s.get("k3s") and not resumed:
         problems.append("K3s already installed")
     if s.get("docker"):
         problems.append("Docker present")
     if problems:
         return Check("C11", "Initial state", FAIL,
                      "; ".join(problems) + " (--skip-preflight to re-bootstrap on purpose)", True)
+    if resumed and s.get("k3s"):
+        return Check("C11", "Initial state", OK, "K3s installed by an earlier run of NOAH: resumed", True)
     return Check("C11", "Initial state", OK, "80, 443, 6443 free; no K3s, no Docker", True)
 
 
@@ -294,9 +329,12 @@ def pod_cidr(project_root: Path) -> str:
     return doc["spec"]["values"]["ipam"]["operator"]["clusterPoolIPv4PodCIDRList"][0]
 
 
-def check_addressing(s: dict, project_root: Path) -> Check:
+def check_addressing(s: dict, project_root: Path, resumed: bool = False) -> Check:
     if "addrs" not in s or "routes" not in s:
         return Check("C10", "Addressing", UNKNOWN, "addresses or routes missing", True)
+    if resumed:  # the pod range is there because Cilium is: not a clash
+        s = {**s, "addrs": [a for a in s["addrs"] if not a.startswith("cilium_")],
+             "routes": [r for r in s["routes"] if " dev cilium_" not in r]}
     reserved = [ipaddress.IPv4Network(pod_cidr(project_root)),
                 ipaddress.IPv4Network(K3S_SERVICE_CIDR)]
     networks = [a.network for a in _host_addresses(s)]
@@ -360,15 +398,16 @@ def check_hairpin(s: dict, node_ip: str | None) -> Check:
 
 def run_checks(s: dict, project_root: Path, node_ip: str | None,
                with_stalwart: bool) -> list[Check]:
+    resumed = _first(s, "machine") in started_machines(project_root)
     checks = [
         check_os(s), check_kernel(s), check_resources(s), check_disk(s),
-        check_sudo(s), check_topology(s, node_ip), check_initial_state(s),
+        check_sudo(s), check_topology(s, node_ip), check_initial_state(s, resumed),
         check_egress(s),
     ]
     if with_stalwart:
         checks.append(check_smtp(s))
     checks += [
-        check_addressing(s, project_root), check_clock(s), check_firewall(s),
+        check_addressing(s, project_root, resumed), check_clock(s), check_firewall(s),
         check_provider(s), check_hairpin(s, node_ip),
         Check("C7", "Inbound ports from the Internet", UNKNOWN,
               "not verifiable before install: nothing listens yet, and this workstation "
@@ -394,9 +433,17 @@ def render(checks: list[Check], node: str) -> str:
 
 def run_preflight(*, node: str, ssh_user: str, ssh_key: str | None,
                   node_ip: str | None, with_stalwart: bool,
-                  project_root: Path) -> tuple[bool, list[Check]]:
-    """Collect, check, print. Returns (passed, checks)."""
+                  project_root: Path, starting: bool = False) -> tuple[bool, list[Check]]:
+    """Collect, check, print. Returns (passed, checks).
+
+    `starting`: an installation follows. A machine that passes is remembered, so
+    that a later run resumes what this one leaves half-done (H13).
+    """
     sections = collect(node, ssh_user, ssh_key, node_ip, with_stalwart)
     checks = run_checks(sections, project_root, node_ip, with_stalwart)
     click.echo(render(checks, node))
-    return not any(c.blocks for c in checks), checks
+    passed = not any(c.blocks for c in checks)
+    machine = _first(sections, "machine")
+    if starting and passed and machine:
+        remember_started(project_root, machine)
+    return passed, checks

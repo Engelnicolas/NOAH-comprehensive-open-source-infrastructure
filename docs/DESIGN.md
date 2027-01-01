@@ -120,6 +120,7 @@ outbound mail); a physical machine has not been tried.
 | **H10** | sshd hardened by role `common` on every target, through the drop-in `10-noah-hardening.conf`: no password, no root login, no agent forwarding, TCP forwarding `local` only; effective values checked with `sshd -T`. Not on the Garage nodes, which do not run `common` | Nothing set sshd before: the defaults of an OVHcloud image or a hand installation are unknown. A forwarded agent would give root on the compute node the operator's keys (condition 3); `local` keeps the `ssh -W` jump to Garage (deviation 6) |
 | **H11** | The Garage nodes refuse a kernel outside the GA series of their release (`garage_ga_kernel_series`, compared with the major.minor of `uname -r`), not a kernel whose name contains `-hwe-`. On AWS the role pins the GA series: it installs `linux-aws-<series>` (`linux-aws-7.0`), then removes the rolling `linux-aws`, `linux-image-aws`, `linux-headers-aws`, `linux-tools-aws` | An HWE kernel never carries `hwe` in its name: the former test passed every kernel. The default `linux-aws` of the AWS images rolls to the HWE series during the release's lifetime; 26.04 has no `linux-aws-lts-26.04` but one metapackage per series |
 | **H12** | *27 December 2026.* On OVHcloud, the cluster and Garage share **one project and one API key**, and a first `garage infra apply` creates both. The Garage nodes go out through their own public address, closed to all inbound Internet traffic by the security group. Reverses E1 (two projects) and E4 (managed gateway) | Owner's choice, for a deployment in one go; **risk accepted**: one stolen key, or a closed account, takes the data and the backups. In one project the two tiers share a subnet, and a gateway on it would give the compute node a second default route |
+| **H13** | A bootstrap that passes the preflight records the `/etc/machine-id` in `.noah/started-machines.json`; on that machine alone, C10 and C11 accept K3s and Cilium (1 January 2027) | The installer promises to resume, and its own K3s made the preflight refuse. The identifier, not the address, which a provider gives to someone else. The egress probes (C9) are in IPv4: the Cilium that Flux installs drops the IPv6 of the host (measured), and they timed out on `api.cloudflare.com` |
 
 The contract itself and the topologies: [Deployment Guide → A host outside
 AWS](DEPLOYMENT_GUIDE.md#a-host-outside-aws).
@@ -427,8 +428,10 @@ deployment of the network baseline.
 
 ## Open items
 
-- **Installer** (U): a first real installation, on each target. The other QU questions of
-  the specification are open.
+- **Installer** (U): a first real installation, from start to end, on each target. On OVHcloud on
+  1 January 2027 it stopped three times (the clock checked too early, the operator's own key taken for
+  Flux's, no resuming over its own K3s) and the bootstrap was finished from the terminal. Fixed since,
+  not replayed on a new machine. The other QU questions of the specification are open.
 - **Traefik** (N11): ran on OVHcloud on 27 December 2026, until the instance
   was destroyed that evening. The switch (two pushes,
   Operations Guide) cut the web applications for 60 to 90 seconds and moved no DNS record.
