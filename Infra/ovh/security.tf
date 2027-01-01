@@ -48,7 +48,7 @@ locals {
 check "own_security_group" {
   assert {
     condition     = !var.use_default_security_group
-    error_message = "The compute node uses the `default` security group of the project, open to all: SSH is exposed until the host firewall is installed, and that firewall is then the only filter. Test only."
+    error_message = "The compute node uses the `default` security group of the project, open to all: SSH is exposed until the host firewall is installed, and that firewall is then the only filter. Garage nodes, if any, rely on theirs alone, loaded at boot. Test only."
   }
 }
 

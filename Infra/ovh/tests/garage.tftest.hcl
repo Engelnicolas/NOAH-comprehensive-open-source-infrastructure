@@ -96,13 +96,26 @@ run "two_nodes" {
   }
 }
 
-run "open_group_is_refused" {
+run "open_group_leaves_the_node_firewall" {
   command = plan
   variables {
     node_count                 = 2
     use_default_security_group = true
   }
-  expect_failures = [var.use_default_security_group]
+  assert {
+    condition     = length(ovh_cloud_security_group.garage) == 0 && length(ovh_cloud_security_group.compute) == 0
+    error_message = "OVHcloud refuses every security group while port 25 is restricted."
+  }
+  assert {
+    condition = alltrue([
+      for i in ovh_cloud_instance.garage :
+      strcontains(base64decode(i.user_data), "policy drop;") &&
+      strcontains(base64decode(i.user_data), "ip saddr 10.0.2.10 tcp dport { 22, 443, 3900 } accept") &&
+      strcontains(base64decode(i.user_data), "ip saddr { 10.0.2.20, 10.0.2.21 } tcp dport 3901 accept")
+    ])
+    error_message = "Without a security group, the firewall of the node must be there from the first boot."
+  }
+  expect_failures = [check.own_security_group]
 }
 
 run "cluster_key_is_refused" {

@@ -7,8 +7,9 @@
 #
 # One private network, WITHOUT a gateway: with one, the compute node would get a
 # second default route at first boot and lose its public address. The Garage
-# nodes therefore go out through a public address of their own, on which the
-# security group lets nothing in.
+# nodes therefore go out through a public address of their own, on which nothing
+# comes in: their nftables table, loaded at boot before SSH, sees to it, and the
+# security group too where OVHcloud lets NOAH create one (H14).
 
 locals {
   garage_enabled = var.node_count > 0
@@ -78,7 +79,7 @@ resource "ovh_cloud_network_private_vrack_subnet" "garage" {
 }
 
 resource "ovh_cloud_security_group" "garage" {
-  count = local.garage_enabled ? 1 : 0
+  count = local.garage_enabled && !var.use_default_security_group ? 1 : 0
 
   service_name = var.project_id
   region       = var.region
@@ -128,7 +129,12 @@ resource "ovh_cloud_instance" "garage" {
   image_id     = local.garage_image_id
   ssh_key_name = ovh_cloud_ssh_key.garage[0].name
 
-  security_group_ids = [ovh_cloud_security_group.garage[0].id]
+  security_group_ids = var.use_default_security_group ? null : [ovh_cloud_security_group.garage[0].id]
+
+  user_data = base64encode(templatefile("${path.module}/garage-firewall.yaml.tftpl", {
+    compute_ip = local.compute_private_ip
+    garage_ips = join(", ", local.garage_ips)
+  }))
 
   # Public interface for the way out only: S3, SSH and RPC use the private one.
   networks = [
@@ -146,7 +152,8 @@ resource "ovh_cloud_instance" "garage" {
   power_state = var.power_state == "running" ? "ACTIVE" : "SHELVED"
 
   lifecycle {
-    ignore_changes = [image_id] # see compute.tf
+    # image_id: see compute.tf. A new user_data reinstalls the machine too.
+    ignore_changes = [image_id, user_data]
 
     precondition {
       condition     = local.garage_flavor_id != null && local.garage_image_id != null

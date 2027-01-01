@@ -270,9 +270,9 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
   even without mail: while a project carries it, the API refuses every security
   group change (`SMTPPort25Restricted`, 403, seen on 27 December 2026).
   For a short test without waiting, `export TF_VAR_use_default_security_group=true`
-  uses the project's open `default` group: the host firewall is then the only
-  filter, and SSH is exposed until the bootstrap installs it. Unset it and
-  apply again once the restriction is lifted.
+  uses the project's open `default` group: the firewall of each machine is then
+  the only filter, and SSH on the compute node is exposed until the bootstrap
+  installs it. Unset it and apply again once the restriction is lifted.
 - **`destroy` releases the public address for good**; `power stopped` keeps it.
 - `operator_cidr` is IPv4 only, like the host firewall.
 
@@ -294,9 +294,12 @@ python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json
 
 - **One project, one API key**: whoever holds it, or an incident on the account,
   takes the cluster and its backups together (`DESIGN.md` H12).
-- **The Garage nodes have a public address**, for their way out only. The security
-  group lets nothing in from the Internet; SSH and S3 come from the compute node.
-  `TF_VAR_use_default_security_group` is therefore refused with this tier.
+- **The Garage nodes have a public address**, for their way out only. Nothing comes
+  in from the Internet; SSH and S3 come from the compute node. Two filters say so:
+  the security group, and an nftables table that cloud-init loads at every boot,
+  before SSH listens (`garage-firewall.yaml.tftpl`). With
+  `TF_VAR_use_default_security_group` only the second is left. `garage deploy`
+  refuses a node without it.
 - **Adding it to a running cluster**: give `--node-count 2` once.
   **Read the plan**: `ovh_cloud_instance.compute` must be *updated in-place*. If
   it says *replaced*, stop: that would erase the cluster. The reverse DNS of the

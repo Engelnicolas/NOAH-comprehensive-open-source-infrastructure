@@ -58,6 +58,24 @@
   hosts: garage_nodes
   become: yes
   gather_facts: yes
+  pre_tasks:
+    # These nodes have a public address (DESIGN.md H14).
+    - name: Read the input filter of the node
+      command: nft list chain inet noah_garage input
+      register: garage_firewall
+      changed_when: false
+      failed_when: false
+      when: garage_egress | default('') == 'direct'
+
+    - name: Refuse a node open to the Internet
+      assert:
+        that: "'policy drop' in garage_firewall.stdout"
+        fail_msg: >-
+          Table inet noah_garage is not in force on this node, which has a public
+          address. It is loaded at boot by cloud-init: read
+          /var/log/cloud-init-output.log. Nothing was installed.
+        quiet: true
+      when: garage_egress | default('') == 'direct'
   roles:
     - role: garage-zfs
 
