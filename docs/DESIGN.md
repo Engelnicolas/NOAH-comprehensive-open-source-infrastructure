@@ -244,6 +244,7 @@ In front of the web applications, from `../Specs/crowdsec.md` (27 December 2026)
 | **W10** | A kustomize Component, WAF included, **on by default** in both profiles (31 December 2026, before AW1-AW8 pass on a cluster); `setup gitops --without-crowdsec` leaves it out | Plugin, middleware and entry point move together. In observation it bans nobody, and it fails open |
 | **W11** | The WAF (AppSec) observes with NOAH's own `noah/observe`; `noah/block` is one word away | The hub's configurations refuse at once, and its scenarios stay silent on observed matches: `SendAlert()` is what shows them. `simulation.yaml` never reaches this pod |
 | **W12** | Nextcloud's `/remote.php/dav` is not inspected | File contents: up to 10 MiB held per request, and false alerts. Bans still apply |
+| **W13** | `version.crowdsec.net` is open to the CrowdSec pods (1 January 2027) | `cscli` asks it for the latest version before it installs the rules. Seen on OVHcloud: the first start passes, the baseline is not there yet; any later one failed for good, silently since W4 lets the traffic through |
 
 **Measured on a bench** (27 December 2026: Traefik 3.8.3, CrowdSec 1.8.2 and a K3s API in
 containers, chart values as committed, no Cilium):
@@ -482,10 +483,11 @@ deployment of the network baseline.
   the relay from a real network that blocks UDP (AJ4); larger UDP buffers on the host (`net.core.rmem_max=10485760`,
   `net.core.netdev_max_backlog=100000`, values of the bridge's package), to set if AJ9
   shows losses.
-- **CrowdSec**: AW1-AW11 on a cluster (WAF included), among them the visitor's real address on AWS and behind a
-  router (QW1), the length of the cut when Traefik restarts (QW4), reading the node's logs under
-  AppArmor (QW7), and the network policies. A CrowdSec that never becomes ready holds back the
-  stages after `infrastructure`.
+- **CrowdSec**: on OVHcloud on 1 January 2027, AW1, AW3, AW6 and AW7 passed, and the WAF reported real
+  attacks (CVE-2025-55182) in observation. Left: AW2 (449 of 734 lines unparsed, not looked into), AW4 and
+  AW5 (a ban seen from another connection), AW8 (normal use), a refusal by `noah/block` (AW9), AW10 and AW11;
+  the visitor's address on AWS and behind a router (QW1), the length of the cut when Traefik restarts (QW4).
+  A CrowdSec that never becomes ready holds back the stages after `infrastructure`.
 - **Field trials** V1-V5, V7-V10.
 - **Known issue**: `garage infra destroy` cannot be driven non-interactively (its prompt
   consumes standard input before OpenTofu asks).
