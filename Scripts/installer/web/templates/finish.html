@@ -15,7 +15,8 @@
 <section>
   <h2>First sign-in</h2>
   <p>User <code>akadmin</code>, on Authentik.</p>
-  <p class="actions"><button type="button" data-password>Show the password</button> <code class="secret" data-password-value role="status"></code></p>
+  <p class="actions"><button type="button" data-password="authentik">Show the password</button> <code class="secret" data-password-value="authentik" role="status"></code></p>
+  <p class="hint">The accounts of the other applications: <a href="/access">Sign-in details</a>.</p>
 </section>
 <section>
   <h2>Save the keys <span class="state {{ 'done' if escrowed else 'todo' }}">{{ "Saved elsewhere" if escrowed else "Required" }}</span></h2>

@@ -123,6 +123,14 @@ details { margin-top: 1.5rem; }
 table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: .95rem; }
 th { text-align: left; color: var(--soft); font-weight: 600; }
 th, td { padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.access td { vertical-align: top; }
+.access td:first-child, .access th, .access button { overflow-wrap: normal; white-space: nowrap; }
+.access .secret { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .access thead { display: none; }
+  .access tr { display: block; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  .access td { display: block; padding: .15rem 0; border: 0; }
+}
 .records { columns: 2; }
 .records li { break-inside: avoid; padding: .15rem 0; }
 .records span { display: inline-block; width: 3rem; color: var(--soft); font-size: .85rem; }
