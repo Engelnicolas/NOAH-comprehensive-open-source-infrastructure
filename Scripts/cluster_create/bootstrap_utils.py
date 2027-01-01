@@ -44,6 +44,7 @@ import socket
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import click  # type: ignore
 import yaml  # type: ignore
@@ -878,9 +879,9 @@ def run_add_nodes(
         return subprocess.run(cmd, cwd=ansible_dir, env=env).returncode
 
 
-def _tcp_open(port: int, timeout: float = 2.0) -> bool:
+def _tcp_open(host: str, port: int, timeout: float = 2.0) -> bool:
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+        with socket.create_connection((host, port), timeout=timeout):
             return True
     except OSError:
         return False
@@ -899,9 +900,14 @@ def _host_port_report(run) -> str:
     Running and the manifest still declares the port, yet nothing listens on the
     node. Connecting is the only reliable way to catch it.
 
-    Probes 127.0.0.1, so this is meaningful when run on the node itself, which
-    is the case in the single-node topology NOAH deploys.
+    Probes the address of the kubeconfig: 127.0.0.1 on the node itself, the
+    node's public one from the workstation. Left out: UDP, which a connection
+    cannot test, and host-network pods, which bind their ports without Cilium
+    and which the host firewall closes from outside.
     """
+    _, server = run(["kubectl", "config", "view", "--minify",
+                     "-o", "jsonpath={.clusters[0].cluster.server}"])
+    host = urlsplit(server).hostname or "127.0.0.1"
     rc, out = run(["kubectl", "get", "pods", "--all-namespaces", "-o", "json"])
     if rc != 0:
         return out or "(kubectl unavailable)"
@@ -914,16 +920,17 @@ def _host_port_report(run) -> str:
         (port["hostPort"], pod["metadata"]["namespace"], pod["metadata"]["name"])
         for pod in items
         if (pod.get("status") or {}).get("phase") == "Running"
+        and not (pod.get("spec") or {}).get("hostNetwork")
         for container in (pod.get("spec") or {}).get("containers") or []
         for port in container.get("ports") or []
-        if port.get("hostPort")
+        if port.get("hostPort") and port.get("protocol", "TCP") == "TCP"
     ]
     if not declared:
         return "(no hostPort declared)"
 
     lines, down = [], []
     for port, namespace, name in sorted(declared):
-        reachable = _tcp_open(port)
+        reachable = _tcp_open(host, port)
         lines.append(f"{'OK  ' if reachable else 'DOWN'}  :{port:<5}  {namespace}/{name}")
         if not reachable:
             down.append(str(port))
@@ -931,8 +938,11 @@ def _host_port_report(run) -> str:
     if down:
         lines += [
             "",
-            f"Declared but not listening: {', '.join(down)}",
-            "Cilium likely refused the frontend registration. Confirm with:",
+            f"Declared but not answering on {host}: {', '.join(down)}",
+            *([] if host == "127.0.0.1" else [
+                "Run this on the node too: if they answer there, a network in between",
+                "filters them (OVHcloud and port 25)."]),
+            "Otherwise Cilium likely refused the frontend registration. Confirm with:",
             "  kubectl -n kube-system logs -l k8s-app=cilium -c cilium-agent \\",
             "    | grep 'already owned by another service'",
             "Recreating the pod re-registers it: kubectl delete pod -n NS NAME",
@@ -947,6 +957,9 @@ def show_cluster_status_v2() -> int:
     if a tool is missing so this stays useful in partial-install
     debugging.
     """
+    from Scripts.cluster_create.flux_utils import _require_kubeconfig
+    _require_kubeconfig()  # kubectl alone would try localhost:8080
+
     def _run(cmd: list[str]) -> tuple[int, str]:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)

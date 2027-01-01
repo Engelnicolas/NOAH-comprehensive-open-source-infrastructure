@@ -44,17 +44,19 @@ $("[data-my-address]")?.addEventListener("click", async (event) => {
   }
 });
 
-$("[data-password]")?.addEventListener("click", async (event) => {
-  const value = $("[data-password-value]");
-  if (value.textContent) {
-    value.textContent = "";
-    event.target.textContent = "Show the password";
-    return;
-  }
-  const { password, error } = await post("/api/password");
-  value.textContent = password ?? error;
-  event.target.textContent = "Hide";
-});
+for (const button of $$("[data-password]")) {
+  const value = $(`[data-password-value="${button.dataset.password}"]`);
+  button.addEventListener("click", async () => {
+    if (value.textContent) {
+      value.textContent = "";
+      button.textContent = "Show the password";
+      return;
+    }
+    const { password, error } = await post(`/api/password/${button.dataset.password}`);
+    value.textContent = password ?? error;
+    button.textContent = "Hide";
+  });
+}
 
 // Live progress. The job does not depend on it: a page opened later catches up.
 const job = $("[data-job]");

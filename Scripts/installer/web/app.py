@@ -76,6 +76,8 @@ ACTIONS = {
     "backup-nextcloud": ("List the Nextcloud backups", ["backup", "list", "nextcloud"]),
     "backup-stalwart": ("List the Stalwart backups", ["backup", "list", "stalwart"]),
 }
+#: What /api/password gives: the key of each administrator password in the store.
+PASSWORDS = {"authentik": "bootstrap_password", "nextcloud": "admin_password", "stalwart": "admin_password"}
 INSTALL, PREPARE, REMOVE = "Installation", "Preparation", "Removal"
 RESTORE = {app: f"Restore of {app.capitalize()}" for app in ("authentik", "nextcloud", "stalwart")}
 
@@ -90,6 +92,23 @@ def applications(answers: Answers) -> list[tuple[str, str, str, str]]:
         ("headlamp", "Headlamp", "headlamp", "Console of the cluster"),
         ("hubble", "Hubble", "cilium", "Network flows, live"),
     ) if getattr(answers, row[0], True)]
+
+
+def sign_ins(answers: Answers, domain: str) -> list[dict]:
+    """How to enter each application: address, user, and whose password NOAH
+    recorded. `secret` None: the account is the one of Authentik."""
+    accounts = {
+        "authentik": [("", "akadmin", "authentik", "This account opens every application below.")],
+        "nextcloud": [("", "akadmin", None, ""),
+                      ("/login?direct=1", "admin", "nextcloud", "Local account, for when Authentik is down.")],
+        "stalwart": [("/account/", f"akadmin@{domain}", None, "The mailbox."),
+                     ("/admin/", "admin", "stalwart", "Mail server console, for when Authentik is down.")],
+        "jitsi": [("", "akadmin", None, "To open a meeting. Guests need no account.")],
+    }
+    return [{"key": key, "name": name, "url": f"https://{host}.{domain}{path}", "user": user,
+             "secret": secret, "note": note}
+            for key, name, host, _ in applications(answers)
+            for path, user, secret, note in accounts.get(key, [("", "akadmin", None, "")])]
 
 
 def duration(seconds: float) -> str:
@@ -404,9 +423,19 @@ class Installer:
                          deployed=await asyncio.to_thread(cluster_deployed, self.root),
                          to_export=self.to_export(), escrowed=self.escrowed())
 
-    async def password(self, request: web.Request) -> web.Response:
+    async def access(self, request: web.Request) -> web.Response:
         store = await asyncio.to_thread(fresh_store, self.root)
-        value = store.get_service_secrets("authentik").get("bootstrap_password") if store else None
+        answers = self.answers()
+        return self.page("access", deployed=bool(store and store.is_cluster_deployed()),
+                         rows=sign_ins(answers, (store.get_cluster_domain() if store else "") or answers.domain))
+
+    async def password(self, request: web.Request) -> web.Response:
+        """One password, on request (DESIGN.md U4): these three, no other secret."""
+        service = request.match_info["service"]
+        if service not in PASSWORDS:
+            raise web.HTTPNotFound
+        store = await asyncio.to_thread(fresh_store, self.root)
+        value = store.get_service_secrets(service).get(PASSWORDS[service]) if store else None
         return web.json_response({"password": value} if value else {"error": "None recorded."})
 
     async def export(self, request: web.Request) -> web.Response:
@@ -604,7 +633,8 @@ def make_app(root: Path, port: int) -> tuple[web.Application, Installer]:
         web.post("/api/my-address", i.my_address),
         web.get("/install/review", i.review), web.post("/install/prepare", i.prepare),
         web.get("/install/run", i.current_run), web.post("/install/run", i.install),
-        web.get("/install/finish", i.finish), web.post("/api/password", i.password),
+        web.get("/install/finish", i.finish), web.post("/api/password/{service}", i.password),
+        web.get("/access", i.access),
         web.post("/install/export", i.export), web.post("/install/confirm", i.confirm),
         web.get("/restore/{app}", i.restore), web.post("/restore/{app}", i.start_restore),
         web.get("/settings", i.settings), web.get("/settings/activity", i.activity),

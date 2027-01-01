@@ -21,6 +21,7 @@
 <nav class="rail" aria-label="Main">
   <ul class="menu">
     <li>{{ entry("/", "Dashboard", stage == "dashboard") }}</li>
+    <li>{{ entry("/access", "Sign-in details", stage == "access") }}</li>
     <li>{% if stage in stage_ids %}<span class="group">Installation</span>
       {% set current = stage_ids.index(stage) %}
       <ol class="stages">
