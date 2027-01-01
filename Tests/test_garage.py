@@ -795,6 +795,29 @@ class TestAnsibleAssets:
         assert "compression=off" in role
         assert "dedup=off" in role
 
+    def test_snapshots_are_atomic_and_only_the_oldest_go(self, tmp_path):
+        """B8: runs the real script against a stand-in for `zfs`."""
+        import os
+        import subprocess
+        log = tmp_path / "log"
+        zfs = tmp_path / "zfs"
+        zfs.write_text(f"""#!/bin/sh
+[ "$1" = list ] || {{ echo "$@" >> {log}; exit 0; }}
+for ds; do :; done
+echo "$ds@by-hand"
+for day in 05 04 03 02 01; do echo "$ds@noah-202701${{day}}T030000Z"; done
+""")
+        zfs.chmod(0o755)
+        script = REPO_ROOT / "Ansible/roles/garage-zfs/files/noah-garage-snapshot"
+        subprocess.run(["sh", str(script), "rpool", "3"], check=True,
+                       env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+        taken, *destroyed = log.read_text().splitlines()
+        meta, data = taken.removeprefix("snapshot ").split()
+        assert meta.startswith("rpool/meta@noah-")
+        assert meta.split("@")[1] == data.split("@")[1]
+        assert destroyed == [f"destroy rpool/{ds}@noah-202701{day}T030000Z"
+                             for ds in ("meta", "data") for day in ("02", "01")]
+
     def test_zfs_role_refuses_a_short_device_name(self):
         role = (REPO_ROOT / "Ansible/roles/garage-zfs/tasks/main.yml").read_text()
         assert "/dev/disk/by-id/" in role

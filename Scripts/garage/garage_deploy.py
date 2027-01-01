@@ -635,6 +635,12 @@ def ssh_command(
     return cmd
 
 
+SNAPSHOT_REPORT = (
+    "set -e; list=$(sudo zfs list -H -t snapshot -o name -s createtxg | grep /data@noah- || true); "
+    'echo "$(printf %s "$list" | grep -c . || true) kept, last: $(echo "${list:-none}" | tail -n 1 '
+    '| sed s/.*@noah-//), disk $(sudo zpool list -H -o capacity | tr "\\n" " ")used"')
+
+
 def run_status(
     *,
     nodes: str | None,
@@ -678,5 +684,15 @@ def run_status(
                 capture_output=True, text=True,
             )
             click.echo(result.stdout.strip() or result.stderr.strip())
+            rc = rc or result.returncode
+        # Nothing alerts when they stop: this is where it shows.
+        click.echo(click.style("── snapshots ─────────────────", bold=True))
+        for node in node_list:
+            result = subprocess.run(
+                [*ssh_command(node["address"], ssh_user, key, bastion, bastion_user),
+                 SNAPSHOT_REPORT],
+                capture_output=True, text=True, check=False,
+            )
+            click.echo(f"{node['name']}: {result.stdout.strip() or result.stderr.strip()}")
             rc = rc or result.returncode
         return rc

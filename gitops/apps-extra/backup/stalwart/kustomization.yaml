@@ -5,3 +5,12 @@ namespace: stalwart
 resources:
   - ../common
   - cronjobs.yaml
+  - alert.yaml
+configMapGenerator:
+  - name: backup-check
+    files:
+      - check-backups.py
+    options:
+      annotations:
+        # Python braces are not Flux variables.
+        kustomize.toolkit.fluxcd.io/substitute: disabled

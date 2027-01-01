@@ -23,3 +23,7 @@ garage_allow_hwe_kernel: false
 # One entry per release of DESIGN.md H9; a release missing here is refused.
 garage_ga_kernel_series:
   "26.04": "7.0"
+
+# Daily snapshots kept on each node (DESIGN.md B8). What is deleted from Garage
+# uses disk space for that many days.
+garage_snapshot_keep: 30

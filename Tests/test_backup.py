@@ -1,6 +1,8 @@
 """Backups to Garage: manifests, wiring and `noah backup` (docs/DESIGN.md, section B)."""
+import importlib.util
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -95,6 +97,49 @@ class TestManifests:
         source = next(s for s in flux["spec"]["postBuild"]["substituteFrom"] if s["name"] == "backup-vars")
         # Clusters without Garage have no such Secret until `secrets apply`.
         assert source["optional"] is True
+
+
+class TestAlert:
+    NOW = datetime(2027, 1, 3, 7, tzinfo=timezone.utc)
+
+    @staticmethod
+    def _script():
+        spec = importlib.util.spec_from_file_location("check_backups", BACKUP / "stalwart/check-backups.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @pytest.mark.parametrize("success, scheduled, created, expected", [
+        ("2027-01-03T01:11:00Z", "2027-01-03T01:10:00Z", "2027-01-01T00:00:00Z", None),
+        ("2027-01-02T01:11:00Z", "2027-01-03T01:10:00Z", "2027-01-01T00:00:00Z", "failed"),
+        (None, "2027-01-03T01:10:00Z", "2027-01-02T14:00:00Z", "failed"),
+        ("2027-01-02T01:11:00Z", "2027-01-02T01:10:00Z", "2027-01-01T00:00:00Z", "did not run"),
+        (None, None, "2027-01-01T00:00:00Z", "did not run"),
+        (None, None, "2027-01-03T02:00:00Z", None),  # enabled this night
+        ("2027-01-03T05:00:00Z", "2027-01-03T01:10:00Z", "2027-01-01T00:00:00Z", None),  # by hand
+    ])
+    def test_a_missing_backup_is_found(self, success, scheduled, created, expected):
+        item = {"metadata": {"name": "backup", "namespace": "nextcloud", "creationTimestamp": created},
+                "status": {"lastSuccessfulTime": success, "lastScheduleTime": scheduled}}
+        restore = {"metadata": {"name": "restore", "namespace": "nextcloud", "creationTimestamp": created}}
+        found = self._script().problems([item, restore], self.NOW)
+        assert list(found) == (["nextcloud"] if expected else [])
+        assert (expected or "") in found.get("nextcloud", "")
+
+    def test_the_mail_goes_to_the_administrator(self):
+        message = self._script().compose({"nextcloud": "did not run"}, "example.com")
+        assert message["To"] == "akadmin@example.com"
+        assert "nextcloud: did not run" in message.get_content()
+
+    def test_the_check_runs_once_no_backup_can_still_be_running(self):
+        (check,) = (d for d in yaml.safe_load_all((BACKUP / "stalwart/alert.yaml").read_text())
+                    if d["kind"] == "CronJob")
+        minute, hour = map(int, check["spec"]["schedule"].split()[:2])
+        for app in BACKUP_APPS:
+            spec = cronjobs(app)["backup"]
+            m, h = map(int, spec["schedule"].split()[:2])
+            end = h * 3600 + m * 60 + spec["jobTemplate"]["spec"]["activeDeadlineSeconds"]
+            assert end < hour * 3600 + minute * 60
 
 
 class TestSecrets:

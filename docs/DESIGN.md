@@ -286,8 +286,10 @@ then restore of the three applications); **never run in a cluster**.
 | **B2** | PostgreSQL saved by `pg_dump` every day. CloudNativePG with continuous archiving (lot 4) is **deferred** | It would replace the two live databases. Cost of the choice: up to 24 hours of data lost, against less than five minutes in the specification |
 | **B3** | Stalwart is copied while it runs: the copy is kept only if the file list and MANIFEST did not move meanwhile, then opened and read in full by the same Stalwart version | It locks its store, so `--export` is refused while mail is served |
 | **B4** | Nextcloud is not put in maintenance: database first, files next | No interruption. A file added in between needs `occ files:scan` after a restore |
-| **B5** | One repository and one password per application, one S3 key for the three | The credentials of a namespace do not decrypt the others' backups, **but can delete them**: only ZFS snapshots on the Garage nodes (lot 9, not written) protect from that |
+| **B5** | One repository and one password per application, one S3 key for the three | The credentials of a namespace do not decrypt the others' backups, **but can delete them**: only the snapshots of B8 protect from that |
 | **B6** | A restore loads the dump into a new database, then swaps the names | A dump that does not load leaves the current database untouched; the replaced one is kept as `<name>_before_restore` |
+| **B8** | A ZFS snapshot of `meta` and `data` every day at 03:00 UTC, in one command, at the same second on every node; the last 30 are kept, by count (1 January 2027). `garage status` shows them | After the backups of the night, and long enough to notice a deletion. By count, a wrong clock expires nothing. Cost: what is deleted keeps using the disk for 30 days, and a full disk stops writes |
+| **B9** | A missing backup is mailed to `akadmin@` by one daily check that reads `lastSuccessfulTime` of the CronJobs, not by the Job that fails (1 January 2027) | A Job that never starts reports nothing. It runs in the namespace of Stalwart, third sender admitted by the relay, with the right to list CronJobs only. Accepted: nothing is sent while Stalwart is down, and the snapshots of B8 are not covered, the cluster having no access to the Garage nodes |
 | **B7** | Not saved: Redis (caches, locks), TLS certificates (cert-manager issues them again), Kubernetes objects (Git and the canonical store) | The specification also asks for the TLS Secrets: not done |
 
 ## Installer (U)
@@ -356,7 +358,8 @@ T1-T7 exist twice, in two numbering spaces: the file that cites them tells which
 
 | ID | Field trial | Status |
 |---|---|---|
-| V1, V2, V3 | ZFS snapshot restore; coordinated rollback of all nodes; tolerance to snapshot skew | Open |
+| V1 | ZFS snapshot restore | **Passed for one node** (1 January 2027): an object deleted with the backup key was read back, identical, from a clone of the snapshot served by an isolated Garage |
+| V2, V3 | Coordinated rollback of all nodes; tolerance to snapshot skew | Open |
 | V4, V5, V7 | CNPG/Barman on Garage; Nextcloud latency on remote objects; 2-of-3 quorum | Open (later lots) |
 | V8 | OpenTofu `ovh/ovh` provider attaches a data volume | Open (`Scaleway-OVH.md`) |
 | V9, V10 | ZFS pool survives a Spot stop/start; persistent Spot restarts in practice | Open |

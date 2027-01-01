@@ -1,0 +1,108 @@
+---
+# Mails akadmin@ every morning that a backup is missing (DESIGN.md B9). Here
+# because it needs the relay of Stalwart: without Stalwart, no alert.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup-check
+automountServiceAccountToken: false
+---
+# Reading CronJobs, nothing else: they hold no secret value.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: noah-backup-check
+rules:
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: noah-backup-check
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: noah-backup-check
+subjects:
+  - kind: ServiceAccount
+    name: backup-check
+    namespace: stalwart
+---
+# The relay admits these pods in ../../stalwart/networkpolicy.yaml, whose
+# `config-job` policy already opens the Kubernetes API to every Job here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backup-check
+spec:
+  description: "backup alert - internal mail relay"
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  endpointSelector:
+    matchLabels:
+      app: backup-check
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: stalwart
+      toPorts:
+        - ports:
+            - port: "2525"
+              protocol: TCP
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-check
+spec:
+  # After the deadline of the last backup (01:40 + 5 h): none can still run.
+  schedule: "0 7 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 4
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: backup-check
+        spec:
+          restartPolicy: Never
+          serviceAccountName: backup-check
+          automountServiceAccountToken: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: python:3.12-slim
+              command: [python, /scripts/check-backups.py]
+              env:
+                - name: DOMAIN
+                  value: ${DOMAIN}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+          volumes:
+            - name: script
+              configMap:
+                name: backup-check

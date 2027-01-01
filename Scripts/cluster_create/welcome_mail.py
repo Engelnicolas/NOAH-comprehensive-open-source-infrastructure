@@ -19,7 +19,7 @@
 """
 NOAH — welcome mail to the administrator, which is also the mail server's first test.
 
-Sent through the in-cluster relay from the Authentik worker, one of the two
+Sent through the in-cluster relay from the Authentik worker, one of the
 workloads its network policy admits, so no new flow is opened. Delivery is read
 in Stalwart's own log: "accepted" by SMTP only means queued.
 
