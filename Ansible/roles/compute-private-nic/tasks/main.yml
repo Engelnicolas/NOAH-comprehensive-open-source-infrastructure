@@ -86,3 +86,22 @@
   register: private_nic_default_routes
   changed_when: false
   failed_when: private_nic_default_routes.stdout | trim != '1'
+
+# On a live cluster, Cilium puts its host firewall on the new interface some ten
+# seconds later, and drops the replies of the connections opened before: the
+# next phase then hung on its first SSH session (DESIGN.md H14).
+- name: Look for Cilium on the node
+  stat:
+    path: /sys/fs/bpf/cilium/devices
+  register: private_nic_cilium
+
+- name: Find the interface of the address
+  shell: ip -4 -o addr show | awk '$4 ~ "^{{ compute_private_ip }}/" {print $2}'
+  register: private_nic_name
+  changed_when: false
+
+- name: Wait for Cilium to take it over
+  wait_for:
+    path: "/sys/fs/bpf/cilium/devices/{{ private_nic_name.stdout }}/links/cil_to_netdev"
+    timeout: 120
+  when: private_nic_cilium.stat.exists

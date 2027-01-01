@@ -63,8 +63,12 @@ resource "ovh_cloud_network_private_vrack_subnet" "garage" {
   dhcp_enabled = true
 
   # NO gateway_ip: see the top of this file.
+
+  # The pool must contain the addresses set here (.10, .20 to .22): OVHcloud
+  # refuses others. And it must start below them: the DHCP service takes the first ones
+  # for itself, before any machine exists.
   allocation_pools = [{
-    start = cidrhost(var.garage_subnet_cidr, 10)
+    start = cidrhost(var.garage_subnet_cidr, 2)
     end   = cidrhost(var.garage_subnet_cidr, 99)
   }]
 

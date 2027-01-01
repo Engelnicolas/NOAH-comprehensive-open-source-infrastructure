@@ -50,7 +50,7 @@ Picture of the whole: `docs/images/how-it-works.svg`. Order of operations:
 | `Ansible/bootstrap-k3s.yml` | phases 1 to 7 of `cluster bootstrap`; phase 1 runs `host-firewall` (nftables) outside AWS |
 | `Ansible/deploy-garage.yml` | `garage nat` / `garage deploy`; roles `compute-nat`, `garage-*` |
 | `Infra/aws/` | OpenTofu: `main.tf` (network, keys, inventory file), `spot.tf`, `security.tf`, `variables.tf`, `outputs.tf`; `launch-templates/` is reference only |
-| `Infra/ovh/` | OpenTofu: security group, SSH key and one instance, and a Garage tier in the same project (`garage.tf`, H12, 2 nodes on a first apply, never applied, tests: `tofu -chdir=Infra/ovh test`); deployed once (27 December 2026) with the project's `default` group. Keep `ignore_changes = [image_id]` (a new image ID wipes the disk) and the explicit `security_group_ids` (the project's `default` group is open) |
+| `Infra/ovh/` | OpenTofu: security group, SSH key and one instance, and a Garage tier in the same project (`garage.tf`, H12, 2 nodes on a first apply, deployed on 1 January 2027, tests: `tofu -chdir=Infra/ovh test`); deployed once (27 December 2026) with the project's `default` group. Keep `ignore_changes = [image_id]` (a new image ID wipes the disk) and the explicit `security_group_ids` (the project's `default` group is open) |
 | `clusters/production/` | the four Flux Kustomizations and `flux-system/` (written by `flux bootstrap`) |
 | `gitops/apps/authentik_provisioner.py` | creates every Authentik provider and application; run by one Job per service |
 | `gitops/apps-extra/stalwart/` | Stalwart; its configuration is the apply plan in `apply-plan-configmap.yaml` |

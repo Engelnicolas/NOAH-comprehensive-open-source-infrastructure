@@ -10,7 +10,7 @@ Infra/
                          templates, identifiers replaced by REMPLACER-*;
                          nothing reads them
   baremetal/   ← production A.2: inventory written by hand, no IaC (written)
-  ovh/         ← OVHcloud Public Cloud, GRA11: compute node, deployed once; Garage tier, written, never applied
+  ovh/         ← OVHcloud Public Cloud, GRA11: compute node, deployed once; Garage tier, deployed once, without its security group
   scaleway/    ← Europe                                            (not written)
 ```
 
@@ -278,8 +278,9 @@ python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 
 ### Garage tier on OVHcloud
 
-**Written and tested with mocked providers (`tofu -chdir=Infra/ovh test`), never
-applied.** A first `garage infra apply --target ovh` creates it together with the
+**Deployed once, on 1 January 2027, added to a running cluster and without its
+security group** (port 25 restriction). Tests with mocked providers:
+`tofu -chdir=Infra/ovh test`. A first `garage infra apply --target ovh` creates it together with the
 cluster's machine, in the same project: two Garage instances (`d2-4`), one
 encrypted volume each, a private network and a security group. `--node-count 3`
 for production, `--node-count 0` to leave it out.

@@ -33,7 +33,7 @@ provider. AWS, an OVHcloud instance and a physical machine are three ways to get
 
 | | AWS | OVHcloud Public Cloud instance | Physical machine (or OVH dedicated server) |
 |---|---|---|---|
-| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | created by OpenTofu (`Infra/ovh/`): one instance; Garage tier on request, never applied yet | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
+| Machines | created by OpenTofu (`Infra/aws/`): one compute node, two Garage nodes in a private subnet, one Elastic IP | created by OpenTofu (`Infra/ovh/`): one instance, two Garage nodes | yours; for Garage, write `Infra/baremetal/infra-inventory.json` by hand |
 | Filtering | the security group | the security group **and** the `host-firewall` role (nftables), on by default | `host-firewall` role, on by default |
 | Steps | 1 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 | [host preparation](#a-host-outside-aws), then 4 to 6 |
 | Status | validated end to end on 15 November and 5 December 2026 (eu-west-3) | deployed end to end on 27 December 2026 (GRA11), without its own security group nor outbound mail | **code ready, not yet validated on a real machine** |
