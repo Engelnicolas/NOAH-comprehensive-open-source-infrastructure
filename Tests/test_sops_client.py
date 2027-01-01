@@ -434,6 +434,14 @@ class TestIsAvailable:
         ):
             assert SopsClient.is_available() is False
 
+    def test_does_not_wait_for_the_network(self):
+        with patch(
+            "Scripts.security.sops_client.subprocess.run",
+            return_value=_make_completed(0),
+        ) as run:
+            SopsClient.is_available()
+        assert run.call_args.kwargs["env"]["SOPS_DISABLE_VERSION_CHECK"] == "true"
+
     def test_never_raises(self):
         with patch(
             "Scripts.security.sops_client.subprocess.run",

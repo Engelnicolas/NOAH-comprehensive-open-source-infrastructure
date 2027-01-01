@@ -254,6 +254,9 @@ class SopsClient:
                 capture_output=True,
                 text=True,
                 timeout=5,
+                # Without it, sops asks GitHub for its latest version: on a slow
+                # network it was then reported as not installed.
+                env={**os.environ, "SOPS_DISABLE_VERSION_CHECK": "true"},
             )
             return result.returncode == 0
         except Exception:
