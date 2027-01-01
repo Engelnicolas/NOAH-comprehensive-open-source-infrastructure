@@ -9,3 +9,6 @@ resources:
   - nextcloud
   - stalwart
   - jitsi
+  - backup/authentik
+  - backup/nextcloud
+  - backup/stalwart
