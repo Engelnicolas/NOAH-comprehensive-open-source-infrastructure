@@ -27,9 +27,11 @@ namespace = flux-system) on top.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import click  # type: ignore
@@ -66,15 +68,45 @@ def _run(cmd: list[str]) -> int:
     return subprocess.run(cmd).returncode
 
 
+def _list(resource: str) -> list[dict]:
+    result = subprocess.run(["kubectl", "get", resource, "-A", "-o", "json"],
+                            capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise click.ClickException(f"Cannot list the {resource}: {result.stderr.strip()}")
+    return json.loads(result.stdout)["items"]
+
+
+def _kustomization_order() -> list[str]:
+    """Dependencies first: one whose dependency is not ready only waits.
+    flux-system before all, since it defines the others."""
+    graph = {
+        item["metadata"]["name"]: {d["name"] for d in item["spec"].get("dependsOn", [])}
+        for item in _list("kustomizations.kustomize.toolkit.fluxcd.io")
+    }
+    for name, dependencies in graph.items():
+        if name != "flux-system" and "flux-system" in graph:
+            dependencies.add("flux-system")
+    return [name for name in TopologicalSorter(graph).static_order() if name in graph]
+
+
 def cmd_sync() -> int:
-    """Force immediate reconciliation of every Kustomization + HelmRelease."""
+    """Force immediate reconciliation of every Kustomization + HelmRelease.
+    `flux reconcile` takes one name: it has no --all."""
     _require_flux()
     _require_kubeconfig()
+    rc = 0
     click.echo("🔁 Reconciling all Kustomizations …")
-    rc1 = _run(["flux", "reconcile", "kustomization", "--all", "--with-source"])
+    for name in _kustomization_order():
+        rc = _run(["flux", "reconcile", "kustomization", name, "--with-source"])
+        if rc:  # the next ones depend on it: each would wait for its timeout
+            click.echo(f"✗ {name} failed; the Kustomizations after it were not reconciled.")
+            break
     click.echo("🔁 Reconciling all HelmReleases …")
-    rc2 = _run(["flux", "reconcile", "helmrelease", "--all"])
-    return rc1 or rc2
+    for item in _list("helmreleases.helm.toolkit.fluxcd.io"):
+        meta = item["metadata"]
+        rc = _run(["flux", "reconcile", "helmrelease", meta["name"],
+                   "-n", meta["namespace"]]) or rc
+    return rc
 
 
 def cmd_status() -> int:
