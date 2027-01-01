@@ -174,6 +174,7 @@ so subprocesses find `ansible-playbook`. Scripts run outside `noah.py` need
 | Cilium CLI on the node | latest stable, **unpinned** | `Ansible/roles/cilium-preflight/tasks/main.yml` |
 | Garage | v1.0.1 | `Ansible/roles/garage-install/defaults/main.yml` |
 | Stalwart / stalwart-cli | v1.4.0 / 2.0.2 | `gitops/apps-extra/stalwart/statefulset.yaml`, `provision-config-job.yaml`, and `backup/stalwart/cronjobs.yaml` (same server version, tested) |
+| Nextcloud's PostgreSQL / Redis | 17.12-trixie / 8.10.5-trixie (backup jobs: `postgres:17.11-trixie`, same major version) | `gitops/apps-extra/nextcloud/{database,redis}.yaml` |
 | Jitsi (four images, one tag) | stable-11653 | `gitops/apps-extra/jitsi/{prosody,jicofo,jvb,web}.yaml` |
 | coturn | 4.19.2-r0 | `gitops/apps-extra/jitsi/jvb.yaml` |
 | CrowdSec | chart `>=0.24.3 <0.25.0`; Traefik plugin v1.8.5, vendored | `gitops/infrastructure/crowdsec/` (the plugin's SHA-256: `Tests/test_crowdsec.py`) |

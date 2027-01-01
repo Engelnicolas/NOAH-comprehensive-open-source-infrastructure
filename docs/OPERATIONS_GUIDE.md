@@ -334,6 +334,24 @@ again. After restoring Nextcloud, run `occ files:scan --all`. To restore on a ne
 bootstrap with the **same** canonical store, wait for convergence, then restore Authentik
 first.
 
+**Moving an existing Nextcloud to the official database image** (`DESIGN.md` D21). A new
+platform is not concerned. The new database starts empty and a backup fills it. What is
+changed in Nextcloud between steps 1 and 5 is lost: warn the users.
+
+1. `python3 noah.py backup run nextcloud`.
+2. Hold the chart back, so that it does not switch to an empty database:
+
+   ```bash
+   kubectl -n nextcloud patch helmrelease nextcloud --field-manager=flux \
+     --type=merge -p '{"spec":{"suspend":true}}'
+   ```
+3. Merge. Flux creates `nextcloud-db` and `nextcloud-redis`; wait until both are ready.
+4. `python3 noah.py backup restore nextcloud`, which loads the new database.
+5. Resume the chart with `"suspend":false`. Nextcloud restarts on the new database.
+
+The volumes `data-nextcloud-postgresql-0` and `redis-data-nextcloud-redis-*` stay: delete
+them by hand once Nextcloud has proved itself.
+
 > **The backup passwords exist only in `Secrets/canonical-secrets.enc.yaml`.** Without that
 > file and `Age/keys.txt`, kept offline, the backups are unreadable. They are never rotated:
 > `secrets rotate --service backup` is refused.
