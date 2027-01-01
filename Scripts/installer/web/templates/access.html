@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Sign-in details{% endblock %}
+{% block main %}
+<h1>Sign-in details</h1>
+{% if not deployed %}
+<p class="banner warn">The cluster is not installed yet. <a href="/install/review">Go back to the review</a></p>
+{% else %}
+<p>The administrator accounts of this platform. Everyone else gets an account in Authentik.</p>
+<table class="access">
+  <thead><tr><th scope="col">Application</th><th scope="col">Address</th><th scope="col">User</th><th scope="col">Password</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td><strong>{{ row.name }}</strong></td>
+      <td><a href="{{ row.url }}" target="_blank" rel="noreferrer">{{ row.url|replace("https://", "") }}</a>{% if row.note %}<br><span class="hint">{{ row.note }}</span>{% endif %}</td>
+      <td><code class="secret">{{ row.user }}</code></td>
+      <td>{% if row.secret %}<button type="button" data-password="{{ row.secret }}" aria-label="Password of {{ row.user }} on {{ row.name }}">Show the password</button> <code class="secret" data-password-value="{{ row.secret }}" role="status"></code>{% else %}Same password as Authentik{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="hint">These are the passwords NOAH generated. One changed inside an application is not known here.</p>
+{% endif %}
+{% endblock %}

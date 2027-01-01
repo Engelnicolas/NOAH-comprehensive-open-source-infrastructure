@@ -305,7 +305,7 @@ Ansible, page, stop, cancel); never with Docker, nor on arm64.
 | **U1** | The CLI is the engine. The page starts `noah.py` commands (`Scripts/installer/steps.py`), it has no logic of its own | One path to maintain, and every step can be typed by hand |
 | **U2** | Listens on `127.0.0.1`, no option to open it; from elsewhere, an SSH tunnel | Whoever controls the page controls the platform |
 | **U3** | No database: stores, inventory, `.noah/` | A copy of the state would lie one day |
-| **U4** | No secret goes back to the browser, except the first Authentik password (on request) and the encrypted key files. Secrets reach commands by standard input or environment | Pages, histories and process lists leak |
+| **U4** | No secret goes back to the browser, except the encrypted key files and, one at a time on request, the administrator passwords of Authentik, Nextcloud and Stalwart (the last two added on 1 January 2027, page Sign-in details). Secrets reach commands by standard input or environment | Pages, histories and process lists leak |
 | **U5** | One modifying command at a time: `flock` on `.noah/lock`, shared with the terminal | Two runs would work on the same state |
 | **U6** | A job is a detached process writing to `.noah/jobs/`, and outlives the page and its server. Its supervisor hides every value of both stores, read again when they change. If a store cannot be read, the line is hidden | A closed tab must not stop an installation |
 | **U7** | What is applied is the saved plan that was shown: `install --approved-plan <sha256>` refuses another. A failed `apply` discards it | Agreeing to one list and creating another |

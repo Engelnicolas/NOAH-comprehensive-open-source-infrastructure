@@ -47,6 +47,7 @@ def test_only_a_signed_in_browser_on_this_address(root):  # noqa: F811
         assert (await client.get("/", headers=HOST)).status == 401
         assert (await client.get("/api/jobs/x", headers=HOST)).status == 401
         assert (await client.post("/install/run", headers=ORIGIN)).status == 401
+        assert (await client.post("/api/password/authentik", headers=ORIGIN)).status == 401
         assert (await client.get(f"/login?token={token}", headers={"Host": "evil.example"})).status == 421
         assert (await client.get("/login?token=wrong", headers=HOST)).status == 403
         first = await client.get(f"/login?token={token}", headers=HOST)
@@ -80,7 +81,7 @@ def test_every_page_renders_without_outside_resource_or_inline_code(root):  # no
     save_answers(root, answers())
 
     async def scenario(client, _):
-        for page in ("", "settings", "settings/activity", "remove", "restore/authentik", *(f"install/{key}" for key, _ in webapp.STAGES if key != "run")):
+        for page in ("", "settings", "settings/activity", "remove", "access", "restore/authentik", *(f"install/{key}" for key, _ in webapp.STAGES if key != "run")):
             reply = await client.get(f"/{page}", headers={**HOST, **client.auth})
             text = await reply.text()
             assert reply.status == 200, page
@@ -260,6 +261,31 @@ def test_dashboard_tells_which_application_does_not_answer(platform, monkeypatch
         assert "Nextcloud does not answer" in text
         assert (text.count(">Answers<"), text.count(">No answer<")) == (1, 1)
         assert "Not checked" in text  # the others were not in the results
+    browse(platform, scenario)
+
+
+def test_sign_in_details_give_a_password_only_when_asked(platform, monkeypatch):
+    kept = {"authentik": {"bootstrap_password": "pw-sso", "secret_key": "no"},
+            "nextcloud": {"admin_password": "pw-files", "db_password": "no"},
+            "stalwart": {"admin_password": "pw-mail"}}
+    monkeypatch.setattr(webapp, "fresh_store", lambda _: SimpleNamespace(
+        is_cluster_deployed=lambda: True, get_cluster_domain=lambda: "example.com",
+        get_service_secrets=lambda service: kept[service]))
+
+    async def scenario(client, _):
+        headers = {**ORIGIN, **client.auth}
+        text = await (await client.get("/access", headers=headers)).text()
+        assert "pw-" not in text
+        for shown in ("https://auth.example.com", "https://nextcloud.example.com/login?direct=1",
+                      "akadmin@example.com", "https://cilium.example.com"):
+            assert shown in text
+        given = [(await (await client.post(f"/api/password/{s}", headers=headers)).json())["password"] for s in kept]
+        assert given == ["pw-sso", "pw-files", "pw-mail"]
+        for refused in ("backup", "cloudflare", "garage-backup"):
+            assert (await client.post(f"/api/password/{refused}", headers=headers)).status == 404
+        assert (await client.get("/api/password/authentik", headers=headers)).status == 405
+        save_answers(platform, answers(nextcloud=False))
+        assert "nextcloud.example.com" not in await (await client.get("/access", headers=headers)).text()
     browse(platform, scenario)
 
 

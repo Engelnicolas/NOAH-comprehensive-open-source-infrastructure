@@ -946,6 +946,10 @@ the backups last listed and whether the keys were copied elsewhere. It
 starts the read-only commands (`cluster verify`, `cluster status`, `setup doctor`,
 `backup list`) and keeps their logs in `.noah/jobs/`, with the known secrets hidden.
 
+**Sign-in details** lists the address, user and password of each installed application. A
+password is sent to the page only when you ask for it. It is the one NOAH generated: one
+changed inside an application is not known here.
+
 It also **restores** an application from a listed backup and **removes** the platform. Both
 ask you to type the domain. A restore cannot be stopped half-way from the page.
 
