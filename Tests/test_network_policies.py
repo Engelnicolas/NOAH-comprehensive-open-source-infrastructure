@@ -237,7 +237,7 @@ class TestTraefik:
 
 
 class TestStalwartRelay:
-    def test_unauthenticated_relay_is_open_to_exactly_two_senders(self):
+    def test_unauthenticated_relay_is_open_to_exactly_three_senders(self):
         policies = [d for d in _docs(STALWART)
                     if d['metadata']['namespace'] == 'stalwart'
                     and d['spec'].get('endpointSelector', {}).get('matchLabels') == {'app': 'stalwart'}]
@@ -248,7 +248,8 @@ class TestStalwartRelay:
         assert 'fromEntities' not in rule
         senders = {s['matchLabels']['k8s:io.kubernetes.pod.namespace']: s['matchLabels']
                    for s in rule['fromEndpoints']}
-        assert set(senders) == {'authentik', 'nextcloud'}
+        assert set(senders) == {'authentik', 'nextcloud', 'stalwart'}
+        assert senders['stalwart']['app'] == 'backup-check'
         for labels in senders.values():
             assert len(labels) == 2, 'a namespace-wide sender would include any Job or sidecar pod'
 

@@ -56,8 +56,8 @@ spec:
             - port: "8080"
               protocol: TCP
     # THE RELAY ON 2525 HAS NO AUTHENTICATION: this rule is its only
-    # protection. Exactly Authentik (server, worker) and Nextcloud - anything
-    # added here can send mail as the domain with valid SPF and DKIM.
+    # protection. Exactly Authentik (server, worker), Nextcloud and the backup
+    # alert - anything added here can send mail as the domain with valid SPF and DKIM.
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: authentik
@@ -65,6 +65,9 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: nextcloud
             app.kubernetes.io/name: nextcloud
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: stalwart
+            app: backup-check
       toPorts:
         - ports:
             - port: "2525"

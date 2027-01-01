@@ -338,14 +338,17 @@ first.
 > file and `Age/keys.txt`, kept offline, the backups are unreadable. They are never rotated:
 > `secrets rotate --service backup` is refused.
 
-Nothing alerts on a failed backup: check with `backup list`.
+**Alert.** Every day at 07:00 UTC, a check mails `akadmin@<domain>` when an application has no
+backup from the night, whether it failed or never started, and again each morning until one
+succeeds. It goes through Stalwart: no alert without Stalwart, or while it is down, and a
+silent mailbox is not a proof. Check by hand now and then with `backup list`.
 
 ### Snapshots, when the backups themselves were deleted
 
 The cluster holds the S3 key of the backups, so whoever controls it can delete them. Each
 Garage node therefore takes a ZFS snapshot every day at 03:00 UTC, which no S3 key reaches,
 and keeps the last 30. `garage deploy` installs them; `garage status` shows, per node, how
-many there are, the last one, and how full the disk is. Check it: nothing alerts. What is
+many there are, the last one, and how full the disk is. Check it: no mail alerts on them. What is
 deleted from Garage uses the disk for 30 days, and a full disk stops writes.
 
 Going back to one brings **all of Garage** to that day, every bucket, and destroys the later
