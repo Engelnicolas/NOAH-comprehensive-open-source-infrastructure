@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Activity log{% endblock %}
+{% macro bar(item, run) %}
+{% set total = [run.end - run.start, 1]|max %}
+<svg class="bar" aria-hidden="true" preserveAspectRatio="none"><rect class="track" width="100%" height="100%"/><rect class="{{ item.state }}" x="{{ '%.2f'|format([(item.start - run.start) / total * 100, 99]|min) }}%" width="{{ '%.2f'|format([(item.end - item.start) / total * 100, 1]|max) }}%" height="100%"/></svg>
+{% endmacro %}
+{% macro row(item, run, level) %}
+<li class="level{{ level }} {{ item.state }}">
+  <time datetime="{{ item.start|iso }}">{{ item.start|clock }}</time>
+  <span class="what">{{ item.title }}{% if item.state != "done" %} <span class="state {{ item.state }}">{{ item.state|capitalize }}</span>{% endif %}</span>
+  {{ bar(item, run) }}
+  <span class="took">{{ (item.end - item.start)|duration }}</span>
+</li>
+{% for step in item.steps %}{{ row(step, run, level + 1) }}{% endfor %}
+{% endmacro %}
+{% block main %}
+<h1>Activity log</h1>
+<p class="lead">Everything done to the platform from this machine, in this page or in a terminal. Newest first, times of this machine ({{ zone }}).</p>
+{% for run in runs %}
+{% if loop.first or run.start|day != loop.previtem.start|day %}<h2 class="day">{{ run.start|day }}</h2>{% endif %}
+<article class="run {{ run.state }}">
+  <header>
+    <span class="mark" aria-hidden="true"></span>
+    <h3>{{ run.title }}</h3>
+    <span class="state {{ run.state }}">{{ run.state|capitalize }}</span>
+    <p><time datetime="{{ run.start|iso }}">{{ run.start|clock }}</time>{% if run.end - run.start >= 1 %} to <time datetime="{{ run.end|iso }}">{{ run.end|clock }}</time>, {{ (run.end - run.start)|duration }}{% endif %}</p>
+  </header>
+  {% if run.steps %}
+  <ol class="gantt">
+  {% for step in run.steps %}{{ row(step, run, 1) }}{% endfor %}
+  </ol>
+  {% endif %}
+</article>
+{% else %}
+<p class="banner">Nothing yet. Steps appear here as soon as NOAH carries them out.</p>
+{% endfor %}
+{% if more %}<p class="hint">Older entries are in <code>.noah/history.jsonl</code>.</p>{% endif %}
+{% endblock %}

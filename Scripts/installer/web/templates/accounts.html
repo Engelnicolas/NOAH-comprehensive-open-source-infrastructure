@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Accounts{% endblock %}
+{% macro account(id, title, recorded, why) %}
+<section class="account" id="{{ id }}">
+  <h2>{{ title }} <span class="state {{ 'done' if recorded else 'todo' }}">{{ ("Kept in memory" if id == "github" else "Tested and recorded") if recorded else "To provide" }}</span></h2>
+  <p>{{ why }}</p>
+  {% if failed == id %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
+  {% if recorded and failed != id %}<details><summary>Replace</summary>{% endif %}
+  <form method="post" action="/install/accounts/{{ id }}">
+    {{ caller() }}
+    <p class="actions"><button>Test and record</button></p>
+  </form>
+  {% if recorded and failed != id %}</details>{% endif %}
+</section>
+{% endmacro %}
+{% block main %}
+<h1>Accounts</h1>
+<p class="lead">Each one is tested as soon as you enter it, and never shown again.</p>
+{% call account("cloudflare", "Cloudflare", cloudflare, "Your domain must be there. The token is encrypted on this machine and needs Zone:Read and DNS:Edit on that domain only.") %}
+  {{ ui.text("token", "API token", "", {}, type="password", required=True) }}
+{% endcall %}
+{% if answers.target == "ovh" %}
+{% call account("cloud", "OVHcloud", cloud, "A service account allowed to manage one Public Cloud project.") %}
+  {{ ui.text("client_id", "Client ID", "", {}, required=True) }}
+  {{ ui.text("client_secret", "Client secret", "", {}, type="password", required=True) }}
+  {{ ui.text("project_service", "Project ID", "", {}, "32 characters, shown under the project name.", required=True) }}
+{% endcall %}
+{% elif answers.target == "aws" %}
+{% call account("cloud", "AWS", cloud, "Keys of a dedicated user. Skip this if this terminal is already signed in with aws login.") %}
+  {{ ui.text("access_key_id", "Access key ID", "", {}, required=True) }}
+  {{ ui.text("secret_access_key", "Secret access key", "", {}, type="password", required=True) }}
+  {{ ui.text("region", "Region", "eu-west-3", {}, required=True) }}
+{% endcall %}
+{% endif %}
+{% call account("github", "GitHub", github, "To let the cluster read its configuration from " ~ (repository or "your repository") ~ ". Kept in memory only: asked again if this page restarts.") %}
+  {{ ui.text("token", "Token", "", {}, "Fine-grained, on this repository only, with Administration: read and write.", type="password", required=True) }}
+{% endcall %}
+<p class="actions"><a class="button primary" href="/install/services">Continue</a></p>
+{% endblock %}

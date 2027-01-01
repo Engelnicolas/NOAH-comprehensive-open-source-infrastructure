@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · NOAH</title>
+<link rel="icon" href="/static/logo.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="72" height="72">
+    <span><strong>NOAH</strong><span class="tagline">A comprehensive open source infrastructure</span></span></a>
+  <span class="where">Installer, on this machine only</span>
+</header>
+<div class="shell">
+{% block rail %}
+{% macro entry(href, label, here) %}<a href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ label }}</a>{% endmacro %}
+<nav class="rail" aria-label="Main">
+  <ul class="menu">
+    <li>{{ entry("/", "Dashboard", stage == "dashboard") }}</li>
+    <li>{% if stage in stage_ids %}<span class="group">Installation</span>
+      {% set current = stage_ids.index(stage) %}
+      <ol class="stages">
+      {% for key, label in stages %}
+        <li class="{{ 'past' if loop.index0 < current else 'here' if loop.index0 == current else 'next' }}">
+          <a href="/install/{{ key }}"{% if key == stage %} aria-current="step"{% endif %}>{{ label }}</a></li>
+      {% endfor %}
+      </ol>
+      {% else %}{{ entry("/install/workstation", "Installation", false) }}{% endif %}</li>
+    <li><span class="group">Restore</span>
+      <ul>{% for name in restorable %}<li>{{ entry("/restore/" ~ name, name|capitalize, stage == "restore" and app == name) }}</li>{% endfor %}</ul></li>
+    <li><span class="group">Settings</span>
+      <ul><li>{{ entry("/settings", "This installation", stage == "settings") }}</li>
+        <li>{{ entry("/settings/activity", "Activity log", stage == "activity") }}</li></ul></li>
+    <li class="last">{{ entry("/remove", "Remove the platform", stage == "remove") }}</li>
+  </ul>
+</nav>
+{% endblock %}
+<main>
+{% block main %}{% endblock %}
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}This machine{% endblock %}
+{% block main %}
+<h1>This machine</h1>
+<p class="lead">It will hold every key of the platform and drive the installation. Use one you control, with an encrypted disk.</p>
+{% if error %}<p class="banner bad">{{ error }}</p>{% endif %}
+{{ ui.checklist(checks) }}
+{% if keys_missing %}
+<section>
+<form method="post" action="/install/keys">
+  <h2>Create the keys</h2>
+  <p>Two separate keys: one for the cluster, one for the storage, which the cluster never sees.</p>
+  <p class="actions"><button class="primary">Create the keys</button></p>
+</form>
+</section>
+{% endif %}
+<p class="actions">
+{% if blocked %}
+  <a class="button" href="/install/workstation">Check again</a>
+  {% if tools_missing %}<span class="hint">Tools are installed from a terminal: <code>python3 noah.py setup initialize</code></span>{% endif %}
+{% else %}
+  <a class="button primary" href="/install/target">Continue</a>
+{% endif %}
+</p>
+{% endblock %}

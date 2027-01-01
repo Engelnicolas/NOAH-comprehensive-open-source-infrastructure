@@ -1,0 +1,24 @@
+{% macro problem(errors, name) %}
+{% if errors[name] is defined %}<p class="problem" id="{{ name }}-problem">{{ errors[name] }}</p>{% endif %}
+{% endmacro %}
+
+{% macro text(name, label, value, errors, hint="", placeholder="", type="text", required=False) %}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  {% if hint %}<p class="hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value }}" placeholder="{{ placeholder }}"
+    autocomplete="off" spellcheck="false"{{ " required" if required }}
+    {%- if errors[name] is defined %} aria-invalid="true" aria-describedby="{{ name }}-problem"
+    {%- elif hint %} aria-describedby="{{ name }}-hint"{% endif %}>
+  {{ problem(errors, name) }}
+</div>
+{% endmacro %}
+
+{% macro checklist(checks) %}
+<ul class="checks">
+{% for c in checks %}
+  <li class="{{ c.status }}"><span class="mark" role="img" aria-label="{{ {'ok': 'Ready', 'warn': 'Attention', 'fail': 'To fix', 'unknown': 'Unknown'}[c.status] }}"></span>
+    <div><strong>{{ c.title }}</strong><p>{{ c.detail }}</p></div></li>
+{% endfor %}
+</ul>
+{% endmacro %}

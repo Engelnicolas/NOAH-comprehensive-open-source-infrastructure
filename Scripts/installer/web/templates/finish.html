@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Finish{% endblock %}
+{% block main %}
+{% if deployed %}
+<h1>{{ answers.domain }} is ready</h1>
+{% else %}
+<h1>Finish</h1>
+<p class="banner warn">The cluster is not installed yet. <a href="/install/review">Go back to the review</a></p>
+{% endif %}
+<section>
+  <h2>Applications</h2>
+  <ul class="links">{% for name, url in links %}<li><strong>{{ name }}</strong> <a href="{{ url }}" target="_blank" rel="noreferrer">{{ url|replace("https://", "") }}</a></li>{% endfor %}</ul>
+</section>
+<section>
+  <h2>First sign-in</h2>
+  <p>User <code>akadmin</code>, on Authentik.</p>
+  <p class="actions"><button type="button" data-password>Show the password</button> <code class="secret" data-password-value role="status"></code></p>
+</section>
+<section>
+  <h2>Save the keys <span class="state {{ 'done' if escrowed else 'todo' }}">{{ "Saved elsewhere" if escrowed else "Required" }}</span></h2>
+  <p>The keys and the machine records exist on this machine only. Without them the cluster can no longer be managed, and its backups can no longer be read. Nobody can recreate them for you.</p>
+  {% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/install/export" data-export>
+    {{ ui.text("passphrase", "Passphrase", "", {}, "12 characters at least. Keep it somewhere other than the files.", type="password", required=True) }}
+    {{ ui.text("again", "Passphrase again", "", {}, type="password", required=True) }}
+    <p class="actions">
+    {% for domain, label in (("cluster", "Download the cluster keys"), ("storage", "Download the storage keys")) %}
+      <button name="domain" value="{{ domain }}"{{ " class=primary" if domain in to_export }}>{{ label }}</button>
+    {% endfor %}
+    </p>
+    <p class="hint">Two files, to keep apart: whoever holds both can read the data and erase its backups. They open with <code>age -d</code>, without NOAH.</p>
+  </form>
+  <form method="post" action="/install/confirm">
+    <label class="tick"><input type="checkbox" name="copied" required><span>Both files and their passphrase are stored outside this machine, in different places</span></label>
+    <p class="actions"><button class="primary">Finish the installation</button></p>
+  </form>
+</section>
+{% if answers.target == "ovh" and answers.stalwart %}
+<section>
+  <h2>One more thing for mail</h2>
+  <p>OVHcloud accepts the reverse name of the server only once <code>mail.{{ answers.domain }}</code> points to it, which is now the case. Run this in a terminal, or other mail servers may refuse your messages:</p>
+  <pre class="command">{{ reverse_dns }}</pre>
+</section>
+{% endif %}
+{% endblock %}

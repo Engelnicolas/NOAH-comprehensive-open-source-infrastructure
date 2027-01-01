@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ job.name }}{% endblock %}
+{% block main %}
+<div data-job="{{ job.id }}" data-offset="{{ log[1] }}" data-state="{{ job.state }}">
+<h1>{{ job.name }} <span class="state {{ job.state }}" data-state-label>{{ job.state|capitalize }}</span></h1>
+<p class="lead">Started {{ job.started|when }}{% if job.ended is defined %}, ended {{ job.ended|when }}{% endif %}.</p>
+
+<div role="status" data-message>
+{% if job.state == "running" %}
+<p class="hint">{{ "Stopping. The current command was interrupted and is recording its state: do not kill it." if cancelling else "It goes on if you close this page or stop the web server. Keep this machine on." }}</p>
+{% elif job.state == "interrupted" %}
+<p class="banner bad"><strong>Interrupted.</strong> This machine stopped, or the process was killed. Start again: it resumes at the step that was running.</p>
+{% endif %}
+</div>
+{% if progress.steps %}
+<ol class="steps" data-steps>
+{% for s in progress.steps %}
+  <li class="{{ s.status }}" data-step="{{ s.id }}"><span class="mark" aria-hidden="true"></span><span>{{ s.title }}</span><span class="note" data-note>{{ {"todo": "", "running": "Running", "done": "Done", "skipped": "Already done", "failed": "Failed", "warning": "Did not work, not essential", "waiting": "Waiting for your approval", "stopped": "Stopped"}[s.status] }}</span></li>
+{% endfor %}
+</ol>
+{% endif %}
+<p class="task" data-task>{{ progress.task }}</p>
+<div data-errors>
+{% for e in progress.errors %}<div class="banner bad"><strong>{{ e.task }}</strong><pre>{{ e.detail }}</pre></div>{% endfor %}
+</div>
+{% if job.state == "running" %}
+{% if not cancelling and not restored %}<form method="post" action="/jobs/{{ job.id }}/cancel"><p class="actions"><button>Stop</button></p></form>{% endif %}
+{% elif is_prepare %}
+<p class="actions"><a class="button primary" href="/install/review">{{ "Review the result" if job.state == "done" else "Back to the review" }}</a></p>
+{% elif is_install and job.state == "done" %}
+<p class="actions"><a class="button primary" href="/install/finish">Finish</a></p>
+{% elif is_install %}
+<p class="actions"><a class="button primary" href="/install/review">Resume from the review</a> <span class="hint">What succeeded is not done again.</span></p>
+{% elif listed and job.state == "done" %}
+<p class="actions"><a class="button primary" href="/restore/{{ listed }}">Restore one of them</a> <a class="button" href="/">Back to the dashboard</a></p>
+{% elif restored %}
+{% if job.state == "done" %}
+{% if restored == "nextcloud" %}<p>Files added while that backup was being made may be missing from the lists. Run <code>occ files:scan --all</code> in Nextcloud to find them.</p>{% endif %}
+<p class="actions"><a class="button primary" href="/">Back to the dashboard</a></p>
+{% else %}
+<p class="banner bad"><strong>{{ restored|capitalize }} was not restored, and may be stopped.</strong> If so, it stays that way, and changes published to Git wait, so that nothing writes to half-restored data. Fix the cause shown in the log, then restore again.</p>
+<p class="actions"><a class="button primary" href="/restore/{{ restored }}">Restore again</a></p>
+{% endif %}
+{% elif is_remove and job.state != "done" %}
+<p class="banner bad"><strong>Not everything is deleted.</strong> What is left is still billed. Start again: it continues with what is left.</p>
+<p class="actions"><a class="button primary" href="/remove">Go back to the removal</a></p>
+{% elif is_remove %}
+<p>The "NOAH FluxCD deploy key" is still in the settings of your Git repository: delete it there. On AWS, also read the note on Spot requests in the log.</p>
+<p class="actions"><a class="button primary" href="/">Back to the dashboard</a></p>
+{% else %}
+<p class="actions"><a class="button" href="/">Back to the dashboard</a></p>
+{% endif %}
+<details{{ " open" if not progress.steps or job.state in ("failed", "interrupted") or is_remove }}><summary>Full log</summary>
+<pre class="log" data-log tabindex="0">{{ log[0] }}</pre></details>
+</div>
+{% endblock %}

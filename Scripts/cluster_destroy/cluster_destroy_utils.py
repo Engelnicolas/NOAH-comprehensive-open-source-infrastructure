@@ -32,6 +32,7 @@ import yaml
 
 from Scripts.cluster_destroy.kubectl_utils import cleanup_kubectl_cache
 from Scripts.security.canonical_store import get_canonical_store
+from Scripts.utils.unattended import agree
 
 
 def _run_destroy_playbook(config, extra_vars: dict) -> int:
@@ -72,7 +73,7 @@ def _run_destroy_playbook(config, extra_vars: dict) -> int:
 def destroy_cluster(ctx, name, force, keep_secrets, get_security_config):
     """Destroy Kubernetes cluster and clean up resources"""
     if not force:
-        click.confirm(f'Are you sure you want to destroy cluster {name}?', abort=True)
+        agree(f'Are you sure you want to destroy cluster {name}?', '--force', abort=True)
     click.echo("[VERBOSE] Starting cluster destruction process...")
     click.echo(f"[VERBOSE] Cluster name: {name}")
     click.echo(f"[VERBOSE] Force mode: {force}")

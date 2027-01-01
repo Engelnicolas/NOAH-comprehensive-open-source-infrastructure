@@ -698,7 +698,8 @@ class TestDeployedMark:
              patch("Scripts.garage.admin_store.tofu_environment",
                    return_value={"TF_VAR_state_passphrase": "x"}), \
              patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
-             patch.object(noah.subprocess, "run", return_value=MagicMock(returncode=rc)):
+             patch.object(noah, "_ssh_public_keys", return_value={}), \
+             patch.object(noah, "run_to_completion", return_value=rc):
             assert noah._tofu([subcommand], "ovh") == rc
         assert store.set_cluster_deployed.call_args_list == ([((False,),)] if cleared else [])
 
@@ -777,3 +778,14 @@ class TestMailRecords:
         assert tlsrpt.startswith('v=TLSRPTv1;')
         local = re.search(r'rua=mailto:([^@;]+)@\$\{DOMAIN\}', tlsrpt).group(1)
         assert re.search(rf'"name": "{local}", "domainId": "#dom0"', self._plan())
+
+
+def test_aws_disk_holds_the_volumes_of_the_applications():
+    """local-path enforces no size: a smaller disk fills up before the applications' limits."""
+    import re
+    claims = sum(int(size) for path in (REPO_ROOT / "gitops").rglob("*.yaml")
+                 for size in re.findall(r"^\s+(?:size|storage): (\d+)Gi$", path.read_text(), re.MULTILINE))
+    aws = re.search(r'variable "compute_root_volume_size" \{.*?default\s+= (\d+)',
+                    (REPO_ROOT / "Infra/aws/variables.tf").read_text(), re.DOTALL)
+    assert claims >= 78  # Nextcloud 50, its database 8, Stalwart 20
+    assert int(aws.group(1)) > 2 * claims

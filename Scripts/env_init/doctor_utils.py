@@ -69,7 +69,10 @@ def diagnose_noah_environment(ctx):
     
     # Check virtual environment
     venv_path = Path(".venv")
-    if venv_path.exists():
+    in_container = bool(os.environ.get("NOAH_CONTAINER"))  # its image replaces the venv
+    if in_container:
+        print_status("✓ Python packages from the container image", "SUCCESS")
+    elif venv_path.exists():
         print_status("✓ Virtual environment exists", "SUCCESS")
     else:
         print_status("✗ Virtual environment missing", "ERROR")
@@ -87,7 +90,7 @@ def diagnose_noah_environment(ctx):
         issues.append("Missing requirements.txt")
     
     # Check external dependencies
-    external_deps = ['kubectl', 'helm', 'ansible', 'age']
+    external_deps = ['kubectl', 'ansible', 'age'] if in_container else ['kubectl', 'helm', 'ansible', 'age']
     for cmd in external_deps:
         if check_command_exists(cmd):
             print_status(f"✓ {cmd} available", "SUCCESS")

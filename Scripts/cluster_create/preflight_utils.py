@@ -186,9 +186,8 @@ def check_resources(s: dict) -> Check:
 
 
 def check_disk(s: dict) -> Check:
-    """C4, advisory. Two departures from §6, both deliberate: the AWS target
-    validated on 15 November 2026 runs on a 40 GB root volume, so a blocking
-    250 GB floor would refuse the only validated deployment; and virtual disks
+    """C4, advisory. Two departures from §6, both deliberate: the cloud
+    targets have a 200 GB disk, so a blocking 250 GB floor would refuse them; and virtual disks
     (virtio, most cloud instances) commonly report rotational=1 whatever the
     medium, so the type cannot be trusted enough to block."""
     try:

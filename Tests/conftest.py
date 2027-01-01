@@ -38,6 +38,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from Scripts.security import canonical_store  # noqa: E402
+from Scripts.utils import history  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -49,4 +50,5 @@ def _unlocked_environment(monkeypatch):
     test cannot leak into the next.
     """
     monkeypatch.setenv("NOAH_ENVIRONMENT", "test")
+    monkeypatch.setattr(history, "ENABLED", False)  # some tests run commands from the repository
     monkeypatch.setattr(canonical_store, "_store_instance", None, raising=False)

@@ -32,6 +32,7 @@ import time
 import click  # type: ignore
 
 from Scripts.cluster_create.flux_utils import _require_kubeconfig
+from Scripts.utils.unattended import emit
 
 #: Everything that writes to the data of an application. Namespace = name.
 WORKLOADS = {
@@ -43,6 +44,8 @@ WORKLOADS = {
 KUSTOMIZATIONS = ("apps", "apps-extra")
 #: Replica count before the restore, so that a second attempt still knows it.
 REPLICAS_ANNOTATION = "noah/replicas-before-restore"
+#: A row of `restic snapshots --compact`: ID, then date.
+_SNAPSHOT = re.compile(r"^([0-9a-f]{8})\s+(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", re.MULTILINE)
 #: The chart disables FLUSHALL.
 REDIS_CLEAR = ("local c = '0' repeat local r = redis.call('SCAN', c, 'COUNT', 500) c = r[1] "
                "if #r[2] > 0 then redis.call('UNLINK', unpack(r[2])) end until c == '0'")
@@ -114,8 +117,10 @@ def list_backups(app: str) -> None:
         raise click.ClickException(f"No successful backup of {app} in the cluster's history.")
     last = max(done, key=lambda j: j["status"]["completionTime"])
     click.echo(f"Last successful backup of {app}: {last['status']['completionTime']}")
-    click.echo(_kubectl("-n", app, "logs", f"job/{last['metadata']['name']}",
-                        "-c", "restic", "--tail=40"))
+    output = _kubectl("-n", app, "logs", f"job/{last['metadata']['name']}",
+                      "-c", "restic", "--tail=40")
+    click.echo(output)
+    emit("snapshots", items=[{"id": i, "time": t} for i, t in _SNAPSHOT.findall(output)])
 
 
 def _suspend_flux(suspended: bool) -> None:

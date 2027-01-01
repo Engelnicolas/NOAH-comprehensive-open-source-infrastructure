@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block title %}Restore {{ app|capitalize }}{% endblock %}
+{% block main %}
+<h1>Restore {{ app|capitalize }}</h1>
+<p class="lead">The application stops, and its current data is replaced with that of the backup. Everything added since is lost.</p>
+{% if not backups and not snapshots %}
+<p class="banner warn"><strong>There is nothing to restore.</strong> No storage machine is recorded, so this platform has no backup.</p>
+{% else %}
+<form method="post" action="/jobs">
+  <p class="actions"><button name="action" value="backup-{{ app }}"{{ " class=primary" if not snapshots }}>{{ "Look for backups again" if snapshots else "Look for backups" }}</button>
+  {% if listing %}<span class="hint">List read {{ listing.started|when }}</span>{% endif %}</p>
+</form>
+{% endif %}
+{% if snapshots %}
+<form method="post" action="/restore/{{ app }}">
+<section>
+  <h2>Backup to restore</h2>
+  <fieldset class="options">
+    <legend class="visually-hidden">Backup</legend>
+    {% for s in snapshots %}
+    <label><input type="radio" name="snapshot" value="{{ s.id }}" required><span><strong>{{ s.time }}</strong> UTC, <code>{{ s.id }}</code></span></label>
+    {% endfor %}
+  </fieldset>
+</section>
+<section>
+  <h2>Before you start</h2>
+  <ul class="plain">
+    <li>It cannot be stopped half-way. If it fails, {{ app|capitalize }} stays stopped until a restore succeeds.</li>
+    <li>Changes published to Git wait until it ends.</li>
+    {% if app == "authentik" %}<li>Nobody can sign in to any application meanwhile, and accounts created since the backup disappear.</li>{% endif %}
+    {% if app == "stalwart" %}<li>Mail sent to you meanwhile is refused for now: servers that follow the standard try again.</li>{% endif %}
+  </ul>
+  {{ ui.text("domain", "Type " ~ domain ~ " to confirm", "", {"domain": error} if error else {}, required=True) }}
+  <p class="actions"><button class="danger">Replace the data of {{ app|capitalize }}</button> <a class="button" href="/">Cancel</a></p>
+</section>
+</form>
+{% elif error %}
+<p class="problem" role="alert">{{ error }}</p>
+{% elif listing %}
+<p class="banner warn">That list holds no backup. Its log says why: <a href="/jobs/{{ listing.id }}">open it</a></p>
+{% endif %}
+{% endblock %}

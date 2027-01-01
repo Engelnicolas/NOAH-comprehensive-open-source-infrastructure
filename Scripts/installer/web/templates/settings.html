@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<h1>Settings</h1>
+<p class="lead">What NOAH knows about this installation.</p>
+<section>
+  <h2>Platform</h2>
+  <dl>
+    <div><dt>Domain</dt><dd>{{ domain or "Not chosen yet" }}</dd></div>
+    <div><dt>Where</dt><dd>{{ {"ovh": "OVHcloud", "aws": "AWS", "existing": "A server you installed", "": "Not chosen yet"}[answers.target] }}{% if not deployed %} <a href="/install/target">Change</a>{% endif %}</dd></div>
+    <div><dt>Server</dt><dd>{{ address or "None yet" }}</dd></div>
+    <div><dt>Backups</dt><dd>{{ "Every day, on the storage machines" if backups else "None" }}</dd></div>
+    <div><dt>Applications</dt><dd>{{ applications|join(", ") }}{% if not deployed %} <a href="/install/services">Change</a>{% endif %}</dd></div>
+    <div><dt>Your address</dt><dd>{{ answers.operator_cidr or "Not given yet" }}</dd></div>
+  </dl>
+</section>
+<section>
+  <h2>Access</h2>
+  <dl>
+    <div><dt>Accounts</dt><dd>Cloudflare, provider and GitHub <a href="/install/accounts">Test or replace</a></dd></div>
+    <div><dt>GitHub token</dt><dd>{{ "In memory until this page stops" if github else "Not given since this page started" }}</dd></div>
+    <div><dt>Keys</dt><dd>{{ "Copied elsewhere" if escrowed else "On this machine only" }} <a href="/install/finish">{{ "Download them again" if escrowed else "Save them" }}</a></dd></div>
+  </dl>
+</section>
+<section>
+  <h2>Activity log</h2>
+  <p>Every step carried out on the platform, with its time and duration.</p>
+  <p class="actions"><a class="button" href="/settings/activity">Open the activity log</a></p>
+</section>
+{% endblock %}

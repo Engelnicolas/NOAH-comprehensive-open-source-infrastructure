@@ -20,6 +20,7 @@ the overview and the "How it works" diagram.
 
 | I want to… | Go to |
 |---|---|
+| Install from a browser | [Deployment Guide → Guided installation](DEPLOYMENT_GUIDE.md#guided-installation) |
 | Deploy on AWS, end to end | [Deployment Guide → Storage tier on AWS](DEPLOYMENT_GUIDE.md#storage-tier-on-aws-steps-1-to-3) |
 | Deploy on a host I already have | [Deployment Guide → Cluster](DEPLOYMENT_GUIDE.md#cluster-steps-4-to-6) |
 | Understand the secrets model | [Operations Guide → Secrets](OPERATIONS_GUIDE.md#secrets) |

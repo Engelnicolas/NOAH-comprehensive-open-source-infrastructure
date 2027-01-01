@@ -109,26 +109,17 @@ in a file:
 
 ```bash
 python3 noah.py garage admin init          # once: creates Age/garage-admin.txt
-python3 noah.py garage admin set-cloud --provider aws \
-        --access-key-id … --secret-access-key …
+python3 noah.py garage admin set-cloud --provider aws --stdin
+        # {"access_key_id": "…", "secret_access_key": "…"}, then Ctrl-D
 python3 noah.py garage infra init
 python3 noah.py garage infra plan  --operator-cidr 203.0.113.4/32
 python3 noah.py garage infra apply --operator-cidr 203.0.113.4/32
 ```
 
-**Two variables are not supplied by the wrapper** and have no default: the
-public halves of the cluster and Garage SSH keys. Export them before
-`plan`/`apply`, or OpenTofu stops to prompt for them:
-
-```bash
-export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
-export TF_VAR_garage_ssh_public_key="$(python3 - <<'EOF'
-from pathlib import Path
-from Scripts.garage.admin_store import ensure_ssh_key, get_admin_store
-print(ensure_ssh_key(get_admin_store(Path.cwd()))[1].strip())
-EOF
-)"
-```
+The wrapper supplies the two SSH public keys: `~/.ssh/id_ed25519.pub` for the cluster,
+the one of the Garage store for the storage nodes. An exported
+`TF_VAR_compute_ssh_public_key` wins: use it on machines created with another key, or
+the plan replaces them.
 
 When no credentials were filed with `garage admin set-cloud`, the AWS provider
 falls back to the standard credential chain (`AWS_PROFILE`, `aws login`, …).
@@ -160,12 +151,13 @@ the machines off:
 | Item | Billed when | Order of magnitude |
 |---|---|---|
 | Spot instances | **only while running** | ~0.12 $/h for all three |
-| **gp3 EBS volumes** | **always, stopped machines included** | ~14 $/month, incompressible |
+| **gp3 EBS volumes** | **always, stopped machines included** | ~30 $/month, incompressible (~15 $ of it for the 200 GB disk of the compute node) |
 | **Public IPv4** | **always**, attached or not | 1 Elastic IP → ~3.65 $/month |
 
-A platform left in place "just in case" costs **~17.65 $/month doing nothing** —
-roughly 106 $ over the six-month window, more than half the credits, without a
-machine having run. These are orders of magnitude to be confirmed on the
+A platform left in place "just in case" costs **~34 $/month doing nothing** —
+roughly 200 $ over the six-month window, without a machine having run. For a
+short trial with little data, export `TF_VAR_compute_root_volume_size=80` before the
+first `apply` (a disk can grow later, never shrink). These are orders of magnitude to be confirmed on the
 account before any budget arbitration; check the real Spot prices with
 `aws ec2 describe-spot-price-history --instance-types m6a.2xlarge t3a.medium
 --product-descriptions Linux/UNIX --start-time <now>`.
@@ -260,7 +252,6 @@ Without it, the provider reads `~/.ovh.conf`, and the project is given by
 `export TF_VAR_project_id=<project id>`. Then:
 
 ```bash
-export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
 python3 noah.py garage infra init  --target ovh
 python3 noah.py garage infra plan  --target ovh --operator-cidr 203.0.113.4/32
 python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
@@ -296,7 +287,6 @@ for production, `--node-count 0` to leave it out.
 By hand beforehand: attach the project to a vRack.
 
 ```bash
-export TF_VAR_compute_ssh_public_key="…" TF_VAR_garage_ssh_public_key="…"   # as for AWS, above
 python3 noah.py garage infra apply --target ovh --operator-cidr 203.0.113.4/32
 python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
 python3 noah.py garage provision --from-infra Infra/ovh/infra-inventory.json

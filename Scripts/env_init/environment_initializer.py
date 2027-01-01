@@ -1015,7 +1015,8 @@ def initialize_noah_environment(ctx, skip_deps=False, skip_tests=False, print_st
         print_status(f"[WARNING] Security setup incomplete: {e}", "WARNING")
 
     # Cloudflare DNS wizard
-    if not skip_dns_wizard:
+    from Scripts.utils.unattended import non_interactive
+    if not skip_dns_wizard and not non_interactive():
         try:
             from Scripts.env_init.cloudflare_wizard import CloudflareWizard
             CloudflareWizard().run()

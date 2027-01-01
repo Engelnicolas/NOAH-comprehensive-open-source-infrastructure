@@ -287,6 +287,40 @@ then restore of the three applications); **never run in a cluster**.
 | **B6** | A restore loads the dump into a new database, then swaps the names | A dump that does not load leaves the current database untouched; the replaced one is kept as `<name>_before_restore` |
 | **B7** | Not saved: Redis (caches, locks), TLS certificates (cert-manager issues them again), Kubernetes objects (Git and the canonical store) | The specification also asks for the TLS Secrets: not done |
 
+## Installer (U)
+
+`noah.py install`, `noah.py web`, `noah.py uninstall` (`Scripts/installer/`) and
+`container/`. All lots of `../Specs/installeur-web.md`, written on 31 December 2026. **Never
+run against a provider or a cluster**: only with stand-ins for `noah.py`, and with a real
+OpenTofu on a local resource. The container ran with rootless Podman on Fedora (commands,
+Ansible, page, stop, cancel); never with Docker, nor on arm64.
+
+| ID | Decision | Why |
+|---|---|---|
+| **U1** | The CLI is the engine. The page starts `noah.py` commands (`Scripts/installer/steps.py`), it has no logic of its own | One path to maintain, and every step can be typed by hand |
+| **U2** | Listens on `127.0.0.1`, no option to open it; from elsewhere, an SSH tunnel | Whoever controls the page controls the platform |
+| **U3** | No database: stores, inventory, `.noah/` | A copy of the state would lie one day |
+| **U4** | No secret goes back to the browser, except the first Authentik password (on request) and the encrypted key files. Secrets reach commands by standard input or environment | Pages, histories and process lists leak |
+| **U5** | One modifying command at a time: `flock` on `.noah/lock`, shared with the terminal | Two runs would work on the same state |
+| **U6** | A job is a detached process writing to `.noah/jobs/`, and outlives the page and its server. Its supervisor hides every value of both stores, read again when they change. If a store cannot be read, the line is hidden | A closed tab must not stop an installation |
+| **U7** | What is applied is the saved plan that was shown: `install --approved-plan <sha256>` refuses another. A failed `apply` discards it | Agreeing to one list and creating another |
+| **U8** | aiohttp and Jinja2, hand-written CSS and JavaScript, nothing loaded from outside, strict CSP | No npm chain beside the keys |
+| **U9** | A sign-in address that works once, `SameSite=Strict` cookie, `Host` and `Origin` checked, 30 minutes idle | Any site open in the same browser can send requests to `127.0.0.1` |
+| **U10** | Removing and restoring need the domain typed. The page checks it, then `uninstall` compares it with the store. Only a snapshot from the last listing can be restored, and a restore cannot be cancelled | They cannot be undone, and a restore stopped half-way leaves the application down |
+| **U11** | *Departs from the specification*, which asks for one key archive: two files, cluster and storage | One file holding both identities undoes the separation of the domains |
+| **U12** | Cancelling sends one Ctrl-C and waits, never `SIGKILL`; the same now holds for Ctrl-C in the terminal (`run_to_completion`) | `subprocess.run` killed OpenTofu after 0.25 s: machines billed, absent from the state |
+| **U13** | Cancelling writes a file that the supervisor watches, instead of signalling a process number | A container numbers processes its own way: the number could be someone else's |
+| **U14** | The container uses the **host's network** (answers QU4) and the page still listens on `127.0.0.1` | There is no port to publish, so none can be opened to everyone by mistake. Linux only |
+| **U15** | The image holds the tools, never the repository or a secret. It is built on the spot by `container/noah`, named after the hash of its files, and mounts the clone at the same path | No registry to trust or maintain; recorded paths stay valid inside and outside |
+| **U16** | The container outlives the page while a job runs | It ends with its first process, and would take OpenTofu with it |
+| **U17** | `uninstall` deletes the machines, then the records, and only those carrying the mark of external-dns (`owner=noah`) | While it runs, external-dns creates them again; afterwards they point at an address given to someone else |
+| **U18** | No removal from the page for a server installed by hand | `cluster destroy` acts on the machine it runs on, not on a remote node |
+| **U19** | Each command writes its own start, end and result to `.noah/history.jsonl`, with the phases of the bootstrap; the page only draws it. Name and application only, never the arguments | The log is the same for the terminal and the page, and some arguments are secrets |
+
+QU2 (applying a saved plan with enforced encryption) is **confirmed** on a local resource
+(`Tests/test_installer.py`); AWS Spot requests remain to be tried. QU3 (reading the port 25
+restriction at OVHcloud): no documented way was found, so the operator confirms it.
+
 ## Platform decisions cited in code (D)
 
 From `../Specs/carte-etat-noah.md`, which remains the reference.
@@ -343,9 +377,11 @@ deployment of the network baseline.
    left it on a stale ClusterIP.
 4. **The node's public address comes from the AWS inventory** while it exists; a stale
    address in the canonical store is refused.
-5. **Host contract C4 (disk) is advisory**: the validated AWS target runs on 40 GB, and
+5. **Host contract C4 (disk) is advisory**: the AWS target was validated on 40 GB, and
    virtual disks misreport their type. A blocking requirement that cannot be verified
-   fails the preflight.
+   fails the preflight. Since 31 December 2026 the AWS compute node has 200 GB, as on
+   OVHcloud: 40 GB was less than the volume Nextcloud alone asks for (50 GB), and
+   local-path enforces no size, so the node would have filled up first.
 6. **The jump to the Garage nodes is a `ProxyCommand`** (6 December 2026). With
    `ProxyJump`, `StrictHostKeyChecking=accept-new` never reached the hop, so the first
    `garage deploy` after an apply refused the new Elastic IP's host key ("Connection
@@ -390,6 +426,8 @@ deployment of the network baseline.
 
 ## Open items
 
+- **Installer** (U): a first real installation, on each target. The other QU questions of
+  the specification are open.
 - **Traefik** (N11): ran on OVHcloud on 27 December 2026, until the instance
   was destroyed that evening. The switch (two pushes,
   Operations Guide) cut the web applications for 60 to 90 seconds and moved no DNS record.

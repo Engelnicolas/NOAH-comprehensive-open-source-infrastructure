@@ -12,16 +12,17 @@ changes, secrets, SSO, Garage, mail, recovery) see the [Operations Guide](OPERAT
 1. [Three targets](#three-targets)
 2. [Requirements](#requirements)
 3. [Choose a profile](#choose-a-profile)
-4. [Prepare the workstation](#prepare-the-workstation)
-5. [Storage tier on AWS (steps 1 to 3)](#storage-tier-on-aws-steps-1-to-3)
-6. [A host outside AWS](#a-host-outside-aws)
-7. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
-8. [DNS configuration](#dns-configuration)
-9. [Accessing services](#accessing-services)
-10. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
-11. [Tearing down](#tearing-down)
-12. [Troubleshooting](#troubleshooting)
-13. [Validation checklist](#validation-checklist)
+4. [Guided installation](#guided-installation)
+5. [Prepare the workstation](#prepare-the-workstation)
+6. [Storage tier on AWS (steps 1 to 3)](#storage-tier-on-aws-steps-1-to-3)
+7. [A host outside AWS](#a-host-outside-aws)
+8. [Cluster (steps 4 to 6)](#cluster-steps-4-to-6)
+9. [DNS configuration](#dns-configuration)
+10. [Accessing services](#accessing-services)
+11. [Mail prerequisites (Stalwart)](#mail-prerequisites-stalwart)
+12. [Tearing down](#tearing-down)
+13. [Troubleshooting](#troubleshooting)
+14. [Validation checklist](#validation-checklist)
 
 ---
 
@@ -82,7 +83,7 @@ disk (two, mirrored, in production), GA kernel (never HWE: ZFS must keep up with
 - `setup initialize` installs the system tools with **`apt` only**. On any other
   workstation (Fedora, macOS…) it warns and continues: install the binaries yourself
   (user-space copies in `~/.local/bin` are enough), then run
-  `setup initialize --skip-deps`.
+  `setup initialize --skip-deps`. Or use the [container](#in-a-container), which has them all.
 
 **Accounts and tokens**
 
@@ -126,6 +127,100 @@ Adjust either one with `--with-<app>` or `--without-<app>`: `--profile minimal
 
 ---
 
+## Guided installation
+
+`noah.py web` and `noah.py install` run steps 1 to 6 below for you, on OVHcloud, on AWS or
+on a server you already have. They add nothing of their own: each step is a command of
+this guide, printed in the log.
+
+> **Never tried on a real platform yet.** The engine and the pages are tested without a
+> provider. Read the plan before you approve it.
+
+```bash
+python3 noah.py setup initialize    # once: tools and Python environment
+python3 noah.py web                 # prints an address that works once
+```
+
+- The page listens on `127.0.0.1` only, and there is no option to change that. From
+  another machine: `ssh -L 8686:127.0.0.1:8686 <user>@<machine>`, then the same address.
+- **Before anything is created**, NOAH checks what already made a deployment fail: pushes
+  to your repository, records left in the Cloudflare zone, your public address, the token
+  for Flux's key, port 25 at OVHcloud (your word: there is no known way to read it).
+- The review shows the machines of the saved OpenTofu plan. What you approve is that
+  plan, not a new one. NOAH does not know its price.
+- An installation goes on when the page is closed or the web server stopped, not when the
+  machine is. After a failure, start again: successful steps are not repeated.
+- **Stop** interrupts the current command once and waits. OpenTofu needs that time to
+  record what it has just created and what you are being billed for.
+- The GitHub token stays in the memory of the server. Everything else is encrypted in the
+  stores of [Secrets](OPERATIONS_GUIDE.md#secrets).
+- At OVHcloud, the reverse DNS of the mail server needs a second `garage infra apply` once
+  `mail.<domain>` resolves. The last screen gives the command.
+
+In the terminal, `noah.py install` asks the same questions and keeps the answers in
+`.noah/answers.json`. To answer in advance:
+
+```json
+{"target": "ovh", "domain": "example.com", "operator_cidr": "203.0.113.7/32",
+ "garage_nodes": 2, "port25_lifted": true,
+ "nextcloud": true, "stalwart": true, "jitsi": false, "crowdsec": true}
+```
+
+```bash
+export GITHUB_TOKEN=<token>
+python3 noah.py install --answers answers.json --prepare   # checks and plan, creates nothing
+python3 noah.py install                                    # shows the plan, asks, installs
+```
+
+`target` is `ovh`, `aws` or `existing`; the last one needs `node` and `node_ip`, and
+accepts `ssh_user` and `ssh_key`. `--yes` skips the question before creating the machines.
+
+### In a container
+
+`container/noah` runs any NOAH command in an image that holds every tool at a fixed
+version. It replaces `setup initialize` on Linux distributions without `apt`:
+
+```bash
+container/noah web                  # builds the image the first time (about 1.4 GB)
+container/noah cluster verify       # any other command
+```
+
+- It needs Podman (without root) or Docker, on **Linux**. macOS and Windows are untried:
+  there the container has its own network, and the page would not be reachable.
+- The repository is mounted, not copied: keys, state and logs stay where they were, and
+  `noah.py` can be used on the same clone outside the container.
+- It sees the repository, `~/.ssh`, and when they exist `~/.gitconfig`, `~/.ovh.conf`,
+  `~/.aws` and your SSH agent. Nothing else of your files, and no privilege on the machine.
+- `git push` must work with SSH or `~/.git-credentials`: credential helpers such as `gh`
+  are not in the image.
+- **Closing the page or the terminal does not stop an installation**: the container waits
+  for it. `container/noah web` again gives the address back. `podman stop` waits up to an
+  hour; `podman kill` does not wait and can leave machines billed outside the state.
+
+### On an administration machine
+
+For an installation that does not depend on your laptop staying on, run NOAH on a small
+machine of its own.
+
+1. **A Linux machine**, 2 GB of memory and 10 GB of disk, with a fixed public address. Not
+   a node of the platform, nor in the same provider account if you can: it holds the keys
+   that can delete it. Encrypt its disk, and open SSH only, by key.
+2. Install `git` and `podman`, then, as an ordinary user:
+   ```bash
+   ssh-keygen -t ed25519                     # this machine's key: allow it to push to your repository
+   git config --global user.name  "<name>"
+   git config --global user.email "<email>"
+   git clone git@github.com:<you>/<your-repository>.git noah && cd noah
+   container/noah web
+   ```
+3. **From your own computer**: `ssh -L 8686:127.0.0.1:8686 <user>@<machine>`, then open the
+   address printed in step 2.
+4. The operator address asked by the installer is **that machine's**, not yours.
+5. [Copy the keys](OPERATIONS_GUIDE.md#disaster-recovery) off it as well: losing this
+   machine without a copy means losing the platform.
+
+---
+
 ## Prepare the workstation
 
 ```bash
@@ -139,7 +234,7 @@ runs the interactive Cloudflare wizard, which files the token in the canonical s
 Skipped the wizard (`--skip-dns-wizard`)? File the token afterwards:
 
 ```bash
-python3 Scripts/security/set_cloudflare_token.py '<token>'
+python3 Scripts/security/set_cloudflare_token.py --stdin    # paste the token, then Ctrl-D
 ```
 
 `garage admin init` creates `Age/garage-admin.txt` and `Secrets/garage-admin.enc.yaml`
@@ -159,22 +254,18 @@ Skip this section on an existing host. Background, costs and the inventory contr
 ### Step 1: machines
 
 ```bash
-export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
-export TF_VAR_garage_ssh_public_key="$(.venv/bin/python - <<'EOF'
-from pathlib import Path
-from Scripts.garage.admin_store import ensure_ssh_key, get_admin_store
-print(ensure_ssh_key(get_admin_store(Path.cwd()))[1].strip())
-EOF
-)"
-
 python3 noah.py garage infra init
 python3 noah.py garage infra plan  --operator-cidr <your-ip>/32
 python3 noah.py garage infra apply --operator-cidr <your-ip>/32
 ```
 
-- The wrapper supplies the state passphrase and any credentials filed with `set-cloud`;
-  it does **not** supply the two SSH public keys, hence the exports. Without them
-  OpenTofu stops to prompt.
+- The wrapper supplies the state passphrase, any credentials filed with `set-cloud`, and
+  the two SSH public keys: `~/.ssh/id_ed25519.pub` for the compute node, the one of the
+  Garage store for the storage nodes. To use another, export
+  `TF_VAR_compute_ssh_public_key`. **On machines that already exist, it must be the key
+  they were created with**: read the plan before accepting it.
+- `plan --out <file>` saves the plan (encrypted), and `apply --plan <file>` applies
+  exactly that one.
 - `--operator-cidr` is the only address allowed to reach SSH and the Kubernetes API.
   `0.0.0.0/0` is refused.
 - The result is `Infra/aws/infra-inventory.json`: the compute node's public IP, the
@@ -220,7 +311,7 @@ step 5.
 | C1 | Ubuntu Server 26.04 LTS, x86-64 | blocking |
 | C2 | Kernel 5.10 or later | blocking |
 | C3 | 4 cores and 16 GB minimum; 8 and 32 recommended | blocking under the minimum |
-| C4 | SSD or NVMe, 250 GB recommended | advisory (the AWS target runs on 40 GB; virtual disks misreport their type) |
+| C4 | SSD or NVMe, 250 GB recommended | advisory (the cloud targets have 200 GB; virtual disks misreport their type) |
 | C5 | Key-based SSH for a user with passwordless `sudo` | blocking |
 | C6 | A **fixed** public IPv4 address, in one of the topologies below | informative |
 | C7 | Inbound TCP 80 and 443 from the Internet; 25, 465, 587, 143, 993 with Stalwart | not verifiable before install: `cluster verify` checks it afterwards |
@@ -286,8 +377,6 @@ NOAH declares no `NodePort` or `LoadBalancer` Service, and a test guards it.
    [`Infra/README.md`](../Infra/README.md#using-infraovh)):
 
    ```bash
-   export TF_VAR_compute_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
-   # and TF_VAR_garage_ssh_public_key, exactly as in Step 1 of the AWS storage tier above
    python3 noah.py garage infra init  --target ovh
    python3 noah.py garage infra apply --target ovh --operator-cidr <your-ip>/32
    python3 noah.py garage deploy    --from-infra Infra/ovh/infra-inventory.json
@@ -328,7 +417,7 @@ Certificates use DNS-01, which needs no inbound connection: they are issued even
 
 ```bash
 python3 noah.py setup gitops --domain your-domain.com --node-ip <node-public-ip> --profile full   # or minimal
-git add gitops/ && git commit -m "chore: configure domain" && git push origin main
+python3 noah.py setup publish    # shows the changes, commits gitops/ only, pushes main
 ```
 
 `setup gitops` records the domain and the node's public IP in the canonical store and
@@ -529,13 +618,26 @@ How users get a mailbox, how the notification relay works and the known limits:
 
 ## Tearing down
 
+**On OVHcloud or AWS**, one command deletes the machines, then the domain records NOAH
+created. It asks for the domain, and the web page (*Remove*) does the same:
+
+```bash
+python3 noah.py uninstall
+```
+
+> **The backups go too**: they are on the storage machines. Download first what you want
+> to keep.
+
+If it stops half-way, run it again: it continues with what is left. It leaves the keys on this machine, the repository, and its "NOAH FluxCD deploy key", to
+delete in the GitHub settings. On AWS, still check the Spot requests as below. The rest of
+this section is for a server you installed yourself, and for doing it by hand.
+
 ```bash
 python3 noah.py garage infra destroy --operator-cidr <cidr>   # --auto-approve without a terminal
 aws ec2 describe-spot-instance-requests --filters Name=state,Values=open,active --region eu-west-3
 ```
 
-Keep the step 1 `TF_VAR_*` exports (and the mail ones, if set): `destroy` needs the same
-variables. The second command must return nothing: a persistent Spot request that survives
+The second command must return nothing: a persistent Spot request that survives
 relaunches an instance outside the state. The AWS provider ≥ 5.86.0 (pinned) cancels the
 requests of the instances it destroys. **Do not terminate the instances from the console
 first**: OpenTofu then drops them from its state at refresh and never cancels their
@@ -545,8 +647,9 @@ the instance it launched. On OVHcloud, add `--target ovh`; the second command do
 
 **DNS records outlive the cluster.** external-dns deletes records only while it runs;
 once the machines are gone, the A records still point at the released address, which
-the provider can hand to someone else. Delete them in Cloudflare, or delete the Ingresses and
-DNSEndpoints and let external-dns clean up *before* destroying.
+the provider can hand to someone else. `python3 noah.py cluster clean-dns` lists and deletes
+those external-dns marked as NOAH's, and no other. Run it *after* destroying: a live
+external-dns creates them again.
 The "NOAH FluxCD deploy key" also stays in the GitHub repository settings: delete it there.
 
 **A domain left without mail** can be protected from spoofing by two hand-made TXT records:

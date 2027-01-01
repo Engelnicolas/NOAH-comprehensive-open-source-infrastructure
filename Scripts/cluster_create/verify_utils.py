@@ -40,12 +40,16 @@ from pathlib import Path
 
 import click  # type: ignore
 
+from Scripts.utils.unattended import emit
+
 # Fully-qualified resource names so we don't collide with any same-short-name CRD.
 KUSTOMIZATION_RESOURCE = "kustomizations.kustomize.toolkit.fluxcd.io"
 HELMRELEASE_RESOURCE = "helmreleases.helm.toolkit.fluxcd.io"
 
 # Service subdomains exposed via Ingress; probed for end-to-end reachability.
 _SERVICE_SUBDOMAINS = ("auth", "headlamp", "cilium")
+#: Probed only when the application is enabled.
+_OPTIONAL_SUBDOMAINS = {"nextcloud": "nextcloud", "stalwart": "mail", "jitsi": "meet"}
 
 _RULE = "─" * 60
 
@@ -321,7 +325,8 @@ def _check_urls(domain: str, timeout: int = 10) -> list[Row]:
     rows: list[Row] = []
     from Scripts.gitops.gitops_init import app_enabled
     gitops_dir = Path(__file__).resolve().parents[2] / "gitops"
-    subdomains = _SERVICE_SUBDOMAINS + (("meet",) if app_enabled(gitops_dir, "jitsi") else ())
+    subdomains = _SERVICE_SUBDOMAINS + tuple(
+        sub for app, sub in _OPTIONAL_SUBDOMAINS.items() if app_enabled(gitops_dir, app))
     for sub in subdomains:
         host = f"{sub}.{domain}"
         candidates = list(connect_ips)
@@ -461,6 +466,8 @@ def verify_deployment(domain: str | None = None, timeout: int = 600,
             f"HelmReleases {hr_ready}/{len(hr_rows)} ready · "
             f"{max(remaining, 0)}s left"
         )
+        emit("waiting", ready=ks_ready + hr_ready, total=len(ks_rows) + len(hr_rows),
+             pending=[name for name, ready, _ in (*ks_rows, *hr_rows) if not ready])
 
         if _all_ready(ks_rows, hr_rows):
             break
@@ -500,6 +507,7 @@ def verify_deployment(domain: str | None = None, timeout: int = 600,
 
     success = (flux_ok and (url_rows is None or _all_urls_ok(url_rows))
                and bool(fw_rows) and all(ok for _, ok, _ in (*fw_rows, *cs_rows)))
+    emit("results", urls=[{"url": url, "ok": ok, "detail": detail} for url, ok, detail in url_rows or []])
     _print_summary(ks_rows, hr_rows, success, url_rows, domain)
     if flux_ok:
         print_host_firewall(fw_rows, fw_notes)

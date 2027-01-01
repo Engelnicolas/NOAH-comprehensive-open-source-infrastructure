@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block head %}{% if ok %}<meta http-equiv="refresh" content="0;url=/">{% endif %}{% endblock %}
+{% block rail %}{% endblock %}
+{% block main %}
+{% if ok %}
+<h1>Signed in</h1>
+<p class="lead"><a href="/">Open the installer</a></p>
+{% else %}
+<h1>Open the address shown in the terminal</h1>
+<p class="lead">NOAH prints an address that works once, when <code>python3 noah.py web</code> starts and again after each sign-in. A session closes after 30 minutes without activity. A running installation is not affected.</p>
+{% endif %}
+{% endblock %}
