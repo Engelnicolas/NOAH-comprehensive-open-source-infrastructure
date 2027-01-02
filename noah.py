@@ -826,6 +826,9 @@ def _tofu(subcommand: list, target: str, extra_args: list | None = None,
         env['TF_INPUT'] = 'false'
     cmd = ['tofu', *subcommand, *(extra_args or [])]
     rc = run_to_completion(cmd, cwd=infra_dir, env=env, stdout=stdout)
+    if subcommand[0] in ('apply', 'destroy'):  # even half-way: a machine may be new
+        from Scripts.garage.garage_deploy import known_hosts_file
+        known_hosts_file(root).unlink(missing_ok=True)
     if rc == 0 and subcommand == ['destroy']:
         from Scripts.security.canonical_store import get_canonical_store
         store = get_canonical_store(root)

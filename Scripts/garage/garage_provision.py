@@ -69,11 +69,13 @@ from Scripts.garage.admin_store import (
 from Scripts.garage.garage_deploy import (
     GarageDeployError,
     _normalise_manual_nodes,
+    known_hosts_file,
     load_infra_inventory,
     nodes_from_infra,
     ssh_command,
 )
 from Scripts.security.security_manager import GARAGE_S3_SERVICES
+from Scripts.utils.unattended import state_dir
 
 #: Name given to the owner-class key inside Garage. It stays in secret domain 3
 #: and is never rendered into a Kubernetes Secret.
@@ -303,7 +305,9 @@ def run_provision(
     with tempfile.TemporaryDirectory(prefix="noah-garage-prov-") as tmpdir:
         key = Path(ssh_key) if ssh_key else materialize_ssh_key(admin_store, Path(tmpdir))
         target = node_list[0]
-        ssh = ssh_command(target["address"], ssh_user, key, bastion, bastion_user)
+        state_dir(project_root)
+        known_hosts = known_hosts_file(project_root)
+        ssh = ssh_command(target["address"], ssh_user, key, known_hosts, bastion, bastion_user)
 
         # --- Read the current state, so the plan says what actually changes --
         existing_keys = parse_key_ids(_run_remote(
@@ -328,7 +332,7 @@ def run_provision(
         # exactly these.
         certificates = [
             _run_remote(
-                ssh_command(node["address"], ssh_user, key, bastion, bastion_user),
+                ssh_command(node["address"], ssh_user, key, known_hosts, bastion, bastion_user),
                 f"cat {_TLS_CERTIFICATE}\n", quiet=True,
             ).stdout.strip()
             for node in node_list

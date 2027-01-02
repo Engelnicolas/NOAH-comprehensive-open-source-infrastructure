@@ -703,6 +703,36 @@ class TestDeployedMark:
             assert noah._tofu([subcommand], "ovh") == rc
         assert store.set_cluster_deployed.call_args_list == ([((False,),)] if cleared else [])
 
+    @pytest.mark.parametrize("subcommand, rc, kept", (
+        ("plan", 0, True), ("apply", 0, False), ("apply", 1, False), ("destroy", 0, False)))
+    def test_tofu_forgets_the_host_keys_of_the_nodes(self, tmp_path, monkeypatch, store, subcommand, rc, kept):
+        """Same private addresses, new machines: an apply that fails half-way counts."""
+        import noah
+        from Scripts.garage.garage_deploy import known_hosts_file
+        (tmp_path / "Infra/ovh").mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        known = known_hosts_file(tmp_path)
+        known.parent.mkdir()
+        known.touch()
+        with patch("Scripts.garage.admin_store.require_admin_identity"), \
+             patch("Scripts.garage.admin_store.get_admin_store"), \
+             patch("Scripts.garage.admin_store.tofu_environment",
+                   return_value={"TF_VAR_state_passphrase": "x"}), \
+             patch("Scripts.security.canonical_store.get_canonical_store", return_value=store), \
+             patch.object(noah, "_ssh_public_keys", return_value={}), \
+             patch.object(noah, "run_to_completion", return_value=rc):
+            noah._tofu([subcommand], "ovh")
+        assert known.exists() is kept
+
+    def test_ssh_keeps_the_nodes_out_of_the_operators_known_hosts(self, tmp_path):
+        from Scripts.garage.garage_deploy import known_hosts_file, ssh_command
+        root = tmp_path / "with space"
+        command = ssh_command("10.0.2.20", "ubuntu", Path("key"), known_hosts_file(root), "203.0.113.10")
+        parsed = subprocess.run([*command[:-1], "-G", command[-1]], capture_output=True, text=True, check=True)
+        assert f'userknownhostsfile "{root}/.noah/garage_known_hosts"' in parsed.stdout \
+            or f"userknownhostsfile {root}/.noah/garage_known_hosts" in parsed.stdout
+        assert "stricthostkeychecking accept-new" in parsed.stdout
+
     @pytest.mark.parametrize("rc, cleared", ((0, True), (2, False)))
     def test_cluster_destroy_clears_it(self, store, rc, cleared):
         from Scripts.cluster_destroy import cluster_destroy_utils as destroy

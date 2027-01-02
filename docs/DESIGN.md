@@ -430,6 +430,11 @@ deployment of the network baseline.
     `/health` with 403 to anything but localhost, so its probes are `exec`; Jicofo answers
     404 without `JICOFO_ENABLE_HEALTH_CHECKS`. Either one kept `apps-extra` waiting on
     the older revision: restart `kustomize-controller`, as the Deployment Guide says.
+15. **The Garage nodes have their own host keys file** (2 January 2027, OVHcloud),
+    `.noah/garage_known_hosts`. Their private addresses are the same at every deployment:
+    `garage provision` read the operator's `~/.ssh/known_hosts` and refused the new machine for
+    the key of the destroyed one. `garage infra apply`, `power` and `destroy` delete the file,
+    even when they fail half-way; in between, a changed key is still refused.
 
 ---
 

@@ -50,6 +50,7 @@ from Scripts.garage.admin_store import (
     materialize_ssh_key,
     require_admin_identity,
 )
+from Scripts.utils.unattended import state_dir
 
 #: Default Garage zones per node count (§4.1). One zone per node in
 #: development rather than two nodes in the same zone: Garage's placement is
@@ -610,10 +611,21 @@ def run_deploy(
         return _run_ansible_with_progress(cmd, cwd=ansible_dir, env=env)
 
 
+def known_hosts_file(project_root: Path) -> Path:
+    """Host keys of the Garage nodes, apart from the operator's own.
+
+    Their private addresses are the same at every deployment: in
+    ~/.ssh/known_hosts, a new machine is refused for the key of the destroyed
+    one. `_tofu` deletes this file whenever machines may have changed.
+    """
+    return project_root.resolve() / ".noah" / "garage_known_hosts"
+
+
 def ssh_command(
     address: str,
     ssh_user: str,
     ssh_key: Path,
+    known_hosts: Path,
     bastion: str | None = None,
     bastion_user: str | None = None,
 ) -> list[str]:
@@ -627,6 +639,7 @@ def ssh_command(
         "-i", str(ssh_key),
         "-o", "IdentitiesOnly=yes",
         "-o", "StrictHostKeyChecking=accept-new",
+        "-o", f'UserKnownHostsFile="{known_hosts}"',
         "-o", "BatchMode=yes",
     ]
     if bastion:
@@ -671,7 +684,9 @@ def run_status(
     with tempfile.TemporaryDirectory(prefix="noah-garage-status-") as tmpdir:
         key = Path(ssh_key) if ssh_key else materialize_ssh_key(store, Path(tmpdir))
         target = node_list[0]
-        cmd = ssh_command(target["address"], ssh_user, key, bastion, bastion_user)
+        state_dir(project_root)
+        known_hosts = known_hosts_file(project_root)
+        cmd = ssh_command(target["address"], ssh_user, key, known_hosts, bastion, bastion_user)
         rc = 0
         for label, remote in (
             ("cluster status", "garage status"),
@@ -689,7 +704,7 @@ def run_status(
         click.echo(click.style("── snapshots ─────────────────", bold=True))
         for node in node_list:
             result = subprocess.run(
-                [*ssh_command(node["address"], ssh_user, key, bastion, bastion_user),
+                [*ssh_command(node["address"], ssh_user, key, known_hosts, bastion, bastion_user),
                  SNAPSHOT_REPORT],
                 capture_output=True, text=True, check=False,
             )
