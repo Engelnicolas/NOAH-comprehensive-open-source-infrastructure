@@ -719,8 +719,9 @@ outage.
 ## CrowdSec
 
 Reads Traefik's access log, spots scans and probes, and has Traefik refuse the address for
-one hour. Its WAF also compares each request with rules for known flaws. **On by default, in observation**: alerts, no ban. Tried on a
-workstation with the real programs, not yet on a cluster (`docs/DESIGN.md`, section W).
+one hour. Its WAF also compares each request with rules for known flaws. **On by default, in observation**: alerts, no ban. Ran on
+OVHcloud on 1 January 2027, where the WAF reported real attacks; blocking is not fully checked
+yet (`docs/DESIGN.md`, section W and open items).
 
 A first installation needs nothing more. To add it to a **running cluster** that does not have
 it (left out, or installed before it became the default):
