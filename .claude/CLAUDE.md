@@ -74,7 +74,7 @@ Specifications of work **not yet done** stay outside the repository, in `../Spec
 ## Commands
 
 ```bash
-python3 noah.py web | install            # guided installation (never run for real yet)
+python3 noah.py web | install            # guided installation (one real run, OVHcloud, finished by hand)
 python3 noah.py uninstall                # machines, data, backups, DNS records; asks for the domain
 python3 noah.py setup initialize         # venv, Age key, SOPS config, Cloudflare wizard (apt-only)
 python3 noah.py garage admin init        # second Age identity, Garage admin secrets
