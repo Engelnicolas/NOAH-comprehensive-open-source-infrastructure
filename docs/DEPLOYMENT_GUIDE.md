@@ -133,8 +133,9 @@ Adjust either one with `--with-<app>` or `--without-<app>`: `--profile minimal
 on a server you already have. They add nothing of their own: each step is a command of
 this guide, printed in the log.
 
-> **Never tried on a real platform yet.** The engine and the pages are tested without a
-> provider. Read the plan before you approve it.
+> **No complete run yet.** The first real one, on OVHcloud on 1 January 2027, stopped three
+> times and was finished from the terminal. The causes are fixed, not yet confirmed on new
+> machines, and it has not been run on AWS. Read the plan before you approve it.
 
 ```bash
 python3 noah.py setup initialize    # once: tools and Python environment
