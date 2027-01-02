@@ -143,6 +143,75 @@ class TestRunner:
         assert calls(root) == []
 
 
+class TestOvhAccount:
+    """Tried before OpenTofu, which only says "This call has not been granted"."""
+    KEY = "[default]\nendpoint=ovh-eu\n[ovh-eu]\napplication_key=a\napplication_secret=b\nconsumer_key=c\n"
+    ACCOUNT = "; a note\n[default]\nendpoint=ovh-eu\n[ovh-eu]\nclient_id=i\nclient_secret=s%\n"
+
+    @pytest.fixture
+    def check(self, tmp_path, monkeypatch):
+        for name in [n for n in os.environ if n.startswith("OVH_")]:
+            monkeypatch.delenv(name)
+        monkeypatch.delenv("TF_VAR_project_id", raising=False)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(checks.shutil, "which", lambda _: "tofu")
+        seen = []
+
+        def run(config="", project="", status=200, recorded=None):
+            (tmp_path / ".ovh.conf").write_text(config)
+            if project:
+                monkeypatch.setenv("TF_VAR_project_id", project)
+            if recorded:
+                (tmp_path / "Secrets").mkdir()
+                (tmp_path / "Secrets/garage-admin.enc.yaml").touch()
+                monkeypatch.setattr("Scripts.garage.admin_store.GarageAdminStore", lambda _: None)
+                monkeypatch.setattr("Scripts.garage.admin_store.get_cloud_credentials", lambda *_: recorded)
+
+            def get(url, **_):
+                if status is None:
+                    raise checks.requests.ConnectionError
+                reply = checks.requests.Response()
+                reply.status_code, reply._content = (200, b"1") if url.endswith("/time") else (status, b"{}")
+                return reply
+            monkeypatch.setattr(checks.requests, "get", get)
+            monkeypatch.setattr(checks, "ovh_project", lambda *given: seen.append(given) or "My project")
+            return checks.check_cloud(tmp_path, answers("ovh")), seen
+        return run
+
+    @pytest.mark.parametrize("config, project, status, expected, said", (
+        (KEY, "", 200, checks.FAIL, "project is unknown"),
+        ("", "p", 200, checks.FAIL, "No OVHcloud credentials"),
+        ("Service account\nclient s3cret\n", "p", 200, checks.FAIL, "not in the format"),
+        (KEY, "p", 403, checks.FAIL, "refuses the API key"),
+        (KEY, "p", None, checks.UNKNOWN, "does not answer"),
+        (KEY, "p", 503, checks.UNKNOWN, "does not answer"),
+        (KEY, "p", 200, checks.OK, "accepts"),
+    ))
+    def test_credentials_of_the_shell(self, check, config, project, status, expected, said):
+        result, _ = check(config, project, status)
+        assert result.status == expected
+        assert said in result.detail
+        assert "s3cret" not in result.detail
+
+    def test_service_account_of_the_file(self, check):
+        result, seen = check(self.ACCOUNT, "p")
+        assert result.status == checks.OK
+        assert seen == [("i", "s%", "p")]
+
+    def test_recorded_account_comes_first(self, check):
+        recorded = {"client_id": "r", "client_secret": "t", "project_service": "q"}
+        result, seen = check(self.ACCOUNT, "p", recorded=recorded)
+        assert result.status == checks.OK
+        assert seen == [("r", "t", "q")]
+
+    def test_malformed_file_blocks_even_a_recorded_account(self, check):
+        """OpenTofu stops on it all the same."""
+        recorded = {"client_id": "r", "client_secret": "t", "project_service": "q"}
+        result, seen = check("Service account\n", recorded=recorded)
+        assert result.status == checks.FAIL
+        assert seen == []
+
+
 class TestUnattended:
     def test_question_becomes_an_error_naming_the_option(self, monkeypatch):
         monkeypatch.setenv("NOAH_NON_INTERACTIVE", "1")

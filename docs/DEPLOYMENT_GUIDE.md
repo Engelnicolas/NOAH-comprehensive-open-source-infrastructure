@@ -146,8 +146,9 @@ python3 noah.py web                 # prints an address that works once
 - The page listens on `127.0.0.1` only, and there is no option to change that. From
   another machine: `ssh -L 8686:127.0.0.1:8686 <user>@<machine>`, then the same address.
 - **Before anything is created**, NOAH checks what already made a deployment fail: pushes
-  to your repository, records left in the Cloudflare zone, your public address, the token
-  for Flux's key, port 25 at OVHcloud (your word: there is no known way to read it).
+  to your repository, records left in the Cloudflare zone, your public address, the OVHcloud
+  credentials and project, the token for Flux's key, port 25 at OVHcloud (your word: there
+  is no known way to read it).
 - The review shows the machines of the saved OpenTofu plan. What you approve is that
   plan, not a new one. NOAH does not know its price.
 - An installation goes on when the page is closed or the web server stopped, not when the

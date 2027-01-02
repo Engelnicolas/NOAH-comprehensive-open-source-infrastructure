@@ -6,6 +6,8 @@ Read-only. A check that cannot conclude says so (UNKNOWN) and blocks nothing.
 
 from __future__ import annotations
 
+import configparser
+import hashlib
 import ipaddress
 import os
 import shutil
@@ -68,6 +70,50 @@ def ovh_project(client_id: str, client_secret: str, project_service: str) -> str
     if project.status_code != 200:
         raise ValueError("The service account works, but cannot read this project.")
     return project.json().get("description") or project_service
+
+
+def _ovh_configuration() -> dict[str, str]:
+    """The credentials the OpenTofu provider finds by itself: OVH_* variables,
+    then ~/.ovh.conf. It reads the file even when it does not need it, and stops
+    on a malformed one."""
+    config = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        config.read(["/etc/ovh.conf", Path.home() / ".ovh.conf"], encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError):  # its message would quote the file
+        raise ValueError("~/.ovh.conf is not in the format OVHcloud expects ([default], then [ovh-eu]), and "
+                         "OpenTofu stops on it. Correct it, or move it away if the service account is "
+                         "recorded here.") from None
+    section = config["ovh-eu"] if config.has_section("ovh-eu") else {}
+    return {name: os.environ.get(f"OVH_{name.upper()}") or section.get(name, "")
+            for name in ("client_id", "client_secret", "application_key", "application_secret", "consumer_key")}
+
+
+def ovh_account(recorded: dict[str, str]) -> str:
+    """The credentials OpenTofu will use, tried the way it uses them."""
+    found = _ovh_configuration()
+    project = recorded.get("project_service") or os.environ.get("TF_VAR_project_id", "")
+    if not project:
+        raise ValueError("The Public Cloud project is unknown. Record a service account and the project ID "
+                         "on the Accounts screen, or set TF_VAR_project_id.")
+    account = recorded if recorded.get("client_id") else found
+    if account["client_id"]:
+        return ovh_project(account["client_id"], account["client_secret"], project)
+    if not found["consumer_key"]:
+        raise ValueError("No OVHcloud credentials. Record a service account on the Accounts screen.")
+    # An API key: the provider starts with this same call.
+    url = "https://eu.api.ovh.com/1.0/auth/details"
+    now = requests.get("https://eu.api.ovh.com/1.0/auth/time", timeout=TIMEOUT).text
+    signed = "+".join([found["application_secret"], found["consumer_key"], "GET", url, "", now])
+    reply = requests.get(url, timeout=TIMEOUT, headers={
+        "X-Ovh-Application": found["application_key"], "X-Ovh-Consumer": found["consumer_key"],
+        "X-Ovh-Timestamp": now,
+        # The signature OVHcloud defines, not a choice.
+        "X-Ovh-Signature": "$1$" + hashlib.sha1(signed.encode(), usedforsecurity=False).hexdigest()})
+    if reply.status_code in (400, 401, 403):
+        raise ValueError("OVHcloud refuses the API key of ~/.ovh.conf: expired, or without the rights. "
+                         "A service account, recorded on the Accounts screen, does not expire.")
+    reply.raise_for_status()
+    return project
 
 
 def aws_account(access_key_id: str, secret_access_key: str, region: str) -> str:
@@ -207,6 +253,13 @@ def check_cloud(root: Path, answers: Answers) -> Check:
         return Check("cloud", title, FAIL, "OpenTofu (tofu) is not installed.")
     recorded = (get_cloud_credentials(GarageAdminStore(root), answers.target)
                 if (root / "Secrets" / "garage-admin.enc.yaml").exists() else {})
+    if answers.target == "ovh":
+        try:
+            return Check("cloud", title, OK, f"OVHcloud accepts the credentials: {ovh_account(recorded)}.")
+        except ValueError as exc:
+            return Check("cloud", title, FAIL, str(exc))
+        except requests.RequestException:
+            return Check("cloud", title, UNKNOWN, "OVHcloud does not answer.")
     if not recorded:
         return Check("cloud", title, WARN, "No credentials recorded: those of your shell will be used.")
     return Check("cloud", title, OK, "Credentials recorded.")
