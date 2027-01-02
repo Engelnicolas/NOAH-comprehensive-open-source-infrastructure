@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" role="img" aria-labelledby="t d">
   <title id="t">How NOAH works</title>
-  <desc id="d">The operator workstation runs the NOAH CLI: OpenTofu creates the machines, Ansible installs K3s, Cilium and Flux on the compute node over SSH and reaches the Garage nodes through the compute node as a jump host. The workstation pushes the GitOps manifests to GitHub and Flux pulls them into the cluster. Every web application signs in through Authentik. external-dns publishes the DNS records in Cloudflare and cert-manager obtains Let's Encrypt certificates. Users reach the cluster over HTTPS, the mail ports and, when Jitsi Meet is enabled, the video ports. The cluster stores its objects in Garage, which sits in a private subnet without a public address.</desc>
+  <desc id="d">The operator workstation runs the NOAH web installer: OpenTofu creates the machines at OVHcloud or AWS, Ansible installs K3s, Cilium and Flux on the compute node over SSH and reaches the Garage nodes through the compute node as a jump host. The workstation pushes the GitOps manifests to GitHub and Flux pulls them into the cluster. Every web application signs in through Authentik. external-dns publishes the DNS records in Cloudflare and cert-manager obtains Let's Encrypt certificates. Users reach the cluster over HTTPS, the mail ports and, when Jitsi Meet is enabled, the video ports. The cluster stores its objects in Garage, which sits in a private subnet closed to the Internet.</desc>
   <defs>
     <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0L10 5L0 10z" fill="#22D3EE"/>
@@ -25,7 +25,7 @@
       <text x="160" y="326" text-anchor="middle" font-size="21" font-weight="700" fill="#FFFFFF">Operator</text>
       <text x="160" y="352" text-anchor="middle" font-size="21" font-weight="700" fill="#FFFFFF">workstation</text>
       <g font-size="15" fill="#D1D5DB" text-anchor="middle">
-        <text x="160" y="388">noah.py CLI</text>
+        <text x="160" y="388">web installer</text>
         <text x="160" y="412">OpenTofu · Ansible</text>
         <text x="160" y="436">SOPS · Age</text>
       </g>
@@ -38,7 +38,7 @@
         <text x="160" y="580">reaches any node</text>
       </g>
       <rect x="62" y="632" width="196" height="40" rx="10" fill="#030712" stroke="#374151"/>
-      <text x="160" y="658" text-anchor="middle" font-size="15" fill="#22D3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">$ python3 noah.py</text>
+      <text x="160" y="658" text-anchor="middle" font-size="15" fill="#22D3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">127.0.0.1:8686</text>
     </g>
 
     <!-- GitHub -->
@@ -64,15 +64,15 @@
       <text x="1120" y="434" text-anchor="middle" font-size="14" fill="#9CA3AF">browser · mail client</text>
     </g>
 
-    <!-- Machines: AWS or bare metal -->
+    <!-- Machines: OVHcloud, AWS or bare metal -->
     <rect x="356" y="180" width="604" height="548" rx="22" fill="#0F172A" stroke="#374151" stroke-dasharray="8 6"/>
-    <text x="890" y="172" text-anchor="end" font-size="14" fill="#9CA3AF">AWS eu-west-3, one VPC (or your own machines)</text>
+    <text x="890" y="172" text-anchor="end" font-size="14" fill="#9CA3AF">OVHcloud or AWS (or your own machines)</text>
 
     <!-- Compute node -->
     <g>
       <rect x="378" y="222" width="560" height="252" rx="18" fill="#062A33" stroke="#22D3EE" stroke-width="2"/>
       <text x="400" y="256" font-size="22" font-weight="800" fill="#FFFFFF">Compute node</text>
-      <text x="400" y="280" font-size="14" fill="#A5F3FC">K3s with embedded etcd · the only public address</text>
+      <text x="400" y="280" font-size="14" fill="#A5F3FC">K3s with embedded etcd · the only way in from the Internet</text>
 
       <g font-size="15" font-weight="600" text-anchor="middle">
         <!-- platform -->
@@ -123,7 +123,7 @@
     <g>
       <rect x="378" y="560" width="560" height="148" rx="18" fill="#1E1533" stroke="#A78BFA" stroke-width="2"/>
       <text x="400" y="592" font-size="20" font-weight="800" fill="#FFFFFF">Garage object storage</text>
-      <text x="400" y="614" font-size="14" fill="#DDD6FE">private subnet · no public address · out of the cluster's reach</text>
+      <text x="400" y="614" font-size="14" fill="#DDD6FE">private subnet · closed to the Internet · out of the cluster's reach</text>
       <g>
         <rect x="400" y="630" width="250" height="60" rx="12" fill="#0F0A1F" stroke="#6D5BAE"/>
         <rect x="666" y="630" width="250" height="60" rx="12" fill="#0F0A1F" stroke="#6D5BAE"/>
@@ -154,7 +154,7 @@
     <!-- Compute -> Garage -->
     <path d="M660 478V554" stroke="#A78BFA" stroke-width="2.5" marker-end="url(#aViolet)"/>
     <text x="674" y="514" font-size="14" fill="#DDD6FE">S3 over TLS, one key per bucket</text>
-    <text x="674" y="534" font-size="14" fill="#9CA3AF">egress for Garage goes through NAT here</text>
+    <text x="674" y="534" font-size="14" fill="#9CA3AF">on AWS, Garage goes out through NAT here</text>
 
     <!-- Compute -> Cloudflare -->
     <path d="M900 218V162H1060V148" fill="none" stroke="#22D3EE" stroke-width="2.5" marker-end="url(#aCyan)"/>

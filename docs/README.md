@@ -28,7 +28,7 @@ the overview and the "How it works" diagram.
 | Give someone a mailbox | [Operations Guide → Mail](OPERATIONS_GUIDE.md#mail-stalwart) |
 | Fix a failing deployment | [Deployment Guide → Troubleshooting](DEPLOYMENT_GUIDE.md#troubleshooting) |
 | Stop paying for the AWS target | [Deployment Guide → Tearing down](DEPLOYMENT_GUIDE.md#tearing-down) |
-| See the full CLI | [README → CLI reference](../README.md#cli-reference) |
+| See the full CLI | [Operations Guide → Command reference](OPERATIONS_GUIDE.md#command-reference) |
 
 ## Diagrams
 
@@ -37,6 +37,9 @@ code: `banner.svg`, `how-it-works.svg`, `deployment-flow.svg`, `secrets.svg`. Th
 one style (dark card, cyan for the platform, violet for the storage tier and identity,
 grey for everything external); keep it when you add one, give it a `<title>` and a
 `<desc>`, and update the diagram in the same change as the behaviour it shows.
+
+The screen recordings of the main README are in [`videos/`](videos/): an animated `.webp`
+that GitHub shows in the page, and the full-size `.mp4` it links to.
 
 ## Writing conventions
 

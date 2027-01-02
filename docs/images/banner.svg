@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="t d">
   <title id="t">NOAH: Network Operations and Automation Hub</title>
-  <desc id="d">A Python CLI that turns bare machines and a domain into an SSO-protected, GitOps-reconciled Kubernetes platform with object storage kept out of the cluster's reach.</desc>
+  <desc id="d">A web installer that turns an OVHcloud or AWS account and a domain into an SSO-protected, GitOps-reconciled Kubernetes platform with object storage kept out of the cluster's reach.</desc>
   <defs>
     <radialGradient id="glow" cx="0.17" cy="0.5" r="0.55">
       <stop offset="0" stop-color="#22D3EE" stop-opacity="0.38"/>
